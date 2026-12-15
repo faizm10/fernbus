@@ -17,6 +17,18 @@ function bestCity(cities: City[], query: string) {
   return best?.city ?? null
 }
 
+function bestCountry(countries: Network["countries"], query: string) {
+  let best: { country: Network["countries"][number]; score: number } | null = null
+  for (const country of countries) {
+    const score = scoreMatch(query, [country.name])
+    if (score === null) continue
+    if (!best || score < best.score || (score === best.score && country.name.length < best.country.name.length)) {
+      best = { country, score }
+    }
+  }
+  return best?.country ?? null
+}
+
 export function SearchPalette({
   open,
   network,
@@ -24,6 +36,7 @@ export function SearchPalette({
   onCity,
   onRoute,
   onPlan,
+  onCountry,
 }: {
   open: boolean
   network: Network
@@ -31,15 +44,22 @@ export function SearchPalette({
   onCity: (id: string) => void
   onRoute: (id: string) => void
   onPlan: (originId: string, destinationId: string) => void
+  onCountry: (originId: string, countryCode: string) => void
 }) {
   const [query, setQuery] = useState("")
   const plan = useMemo(() => {
     const parts = query.split(/\s+to\s+/i)
     if (parts.length !== 2) return null
-    const from = bestCity(network.cities, parts[0])
-    const to = bestCity(network.cities, parts[1])
-    if (!from || !to || from.id === to.id) return null
-    return { from, to }
+    const fromCity = bestCity(network.cities, parts[0])
+    const toCity = bestCity(network.cities, parts[1])
+    const fromCountry = bestCountry(network.countries, parts[0])
+    const toCountry = bestCountry(network.countries, parts[1])
+    const fromIsCountry = fromCountry && (!fromCity || fromCountry.name.length <= fromCity.name.length)
+    const toIsCountry = toCountry && (!toCity || toCountry.name.length <= toCity.name.length)
+    if (!fromIsCountry && !toIsCountry && fromCity && toCity && fromCity.id !== toCity.id) return { kind: "cities" as const, from: fromCity, to: toCity }
+    if (!fromIsCountry && toIsCountry && fromCity && toCountry) return { kind: "country" as const, from: fromCity, country: toCountry }
+    if (fromIsCountry && !toIsCountry && toCity && fromCountry) return { kind: "country" as const, from: toCity, country: fromCountry }
+    return null
   }, [network, query])
 
   const hits = useMemo(() => {
@@ -84,7 +104,7 @@ export function SearchPalette({
           {searching && !plan && hits.cities.length === 0 && hits.routes.length === 0 ? (
             <CommandEmpty>No city or route matches that.</CommandEmpty>
           ) : null}
-          {plan ? (
+          {plan?.kind === "cities" ? (
             <CommandGroup>
               <CommandItem
                 value={`${plan.from.id}-${plan.to.id}`}
@@ -95,6 +115,20 @@ export function SearchPalette({
                 }}
               >
                 {plan.from.name} to {plan.to.name}
+              </CommandItem>
+            </CommandGroup>
+          ) : null}
+          {plan?.kind === "country" ? (
+            <CommandGroup>
+              <CommandItem
+                value={`${plan.from.id}-${plan.country.code}`}
+                onSelect={() => {
+                  onCountry(plan.from.id, plan.country.code)
+                  onOpenChange(false)
+                  setQuery("")
+                }}
+              >
+                {plan.from.name} to {plan.country.name}
               </CommandItem>
             </CommandGroup>
           ) : null}

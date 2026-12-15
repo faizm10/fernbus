@@ -10,7 +10,7 @@ import { cityDestinations } from "@/lib/destinations"
 import { defaultDate, formatClock, formatDuration, formatWhen, modeLabel, toIso } from "@/lib/format"
 import { boundsOf, pointAlong, sliceShape, unionBounds } from "@/lib/geo"
 import { indexNetwork } from "@/lib/network"
-import { pairRole, routesJoining } from "@/lib/pair-routes"
+import { pairRole, routesJoining, routesToCountry } from "@/lib/pair-routes"
 import { colorByRoute } from "@/lib/route-colors"
 import type { MapOverlay, Network, PlanTrip, RouteTimetable, RunningLeg, VehicleFilter } from "@/lib/types"
 
@@ -26,6 +26,7 @@ export function MapApp() {
   const [selectedStopId, setSelectedStopId] = useState<string | null>(null)
   const [originId, setOriginId] = useState<string | null>(null)
   const [destinationId, setDestinationId] = useState<string | null>(null)
+  const [countryCode, setCountryCode] = useState<string | null>(null)
   const [date, setDate] = useState<string | null>(null)
   const [trips, setTrips] = useState<PlanTrip[] | null>(null)
   const [nextDate, setNextDate] = useState<string | null>(null)
@@ -70,10 +71,16 @@ export function MapApp() {
   const serviceDate = date ?? network?.feed.start ?? ""
   const originCity = originId && index ? index.cities.get(originId) ?? null : null
   const destinationCity = destinationId && index ? index.cities.get(destinationId) ?? null : null
+  const country = countryCode && network ? network.countries.find((item) => item.code === countryCode) ?? null : null
   const pairRoutes = useMemo(() => {
-    if (!index || !originId || !destinationId || originId === destinationId) return []
-    return routesJoining(index, originId, destinationId).filter((route) => vehicle === "all" || route.mode === vehicle)
-  }, [index, originId, destinationId, vehicle])
+    if (!index || !originId) return []
+    const routes = countryCode
+      ? routesToCountry(index, originId, countryCode)
+      : destinationId && originId !== destinationId
+        ? routesJoining(index, originId, destinationId)
+        : []
+    return routes.filter((route) => vehicle === "all" || route.mode === vehicle)
+  }, [index, originId, destinationId, countryCode, vehicle])
   const pairColors = useMemo(() => colorByRoute(pairRoutes.map((route) => route.routeId)), [pairRoutes])
   const showingPairs = pairRoutes.length > 0 && !selectedTrip && !selectedRoute
   const planning = Boolean(selectedTrip) || showingPairs
@@ -94,18 +101,19 @@ export function MapApp() {
         via: viaCity ? { name: viaCity.name, lon: viaCity.lon, lat: viaCity.lat } : null,
       }
     }
-    if (!showingPairs || !originId || !destinationId) return null
+    if (!showingPairs || !originId || (!destinationId && !countryCode)) return null
     return {
       lines: pairRoutes.flatMap((item) => {
         const route = index.routes.get(item.routeId)
-        const from = index.cities.get(item.forward ? originId : destinationId)
-        const to = index.cities.get(item.forward ? destinationId : originId)
+        const otherId = item.placeId ?? (item.forward ? destinationId : originId)
+        const from = index.cities.get(item.forward ? originId : otherId ?? "")
+        const to = index.cities.get(item.forward ? otherId ?? "" : originId)
         if (!route || !from || !to) return []
         return [{ mode: item.mode, color: pairColors.get(item.routeId), coords: sliceShape(route.shape, from, to) }]
       }),
       via: null,
     }
-  }, [selectedTrip, index, showingPairs, pairRoutes, pairColors, originId, destinationId])
+  }, [selectedTrip, index, showingPairs, pairRoutes, pairColors, originId, destinationId, countryCode])
 
   const focusBounds = useMemo(() => {
     if (!index) return null
@@ -145,6 +153,7 @@ export function MapApp() {
         setSelectedTripId(null)
         setOriginId(null)
         setDestinationId(null)
+        setCountryCode(null)
         setPlanStatus("idle")
         return
       }
@@ -154,6 +163,19 @@ export function MapApp() {
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
   }, [timesOpen])
+
+  function showCountry(origin: string, code: string) {
+    setSelectedTripId(null)
+    setSelectedRouteId(null)
+    setSelectedStopId(null)
+    setFocusCityId(null)
+    setTrips(null)
+    setNextDate(null)
+    setPlanStatus("idle")
+    setOriginId(origin)
+    setDestinationId(null)
+    setCountryCode(code)
+  }
 
   async function showTrips(origin: string, destination: string, day = serviceDate) {
     if (!origin || !destination || origin === destination) return
@@ -165,6 +187,7 @@ export function MapApp() {
     setFocusCityId(null)
     setOriginId(origin)
     setDestinationId(destination)
+    setCountryCode(null)
     try {
       const response = await fetch("/api/plan", {
         method: "POST",
@@ -296,8 +319,10 @@ export function MapApp() {
       ? { text: selectedRoute.name, time: selectedRoute.firstMin != null ? formatClock(selectedRoute.firstMin) : undefined }
       : selectedStop
         ? { text: selectedStop.name }
-        : originCity && destinationCity
-          ? { text: `${originCity.name} — ${destinationCity.name}` }
+        : originCity && country
+          ? { text: `${originCity.name} — ${country.name}` }
+          : originCity && destinationCity
+            ? { text: `${originCity.name} — ${destinationCity.name}` }
           : focusCity && !trips
             ? { text: focusCity.name }
             : null
@@ -482,7 +507,10 @@ export function MapApp() {
                 ))}
               </div>
             ) : null}
-            {pairRoutes.length > 0 && originCity && destinationCity && !selectedTrip ? (
+            {country && originCity && pairRoutes.length === 0 ? (
+              <p className="text-center text-sm text-[#1a2420]">No direct coach or train from {originCity.name} reaches {country.name}.</p>
+            ) : null}
+            {pairRoutes.length > 0 && originCity && (destinationCity || country) && !selectedTrip ? (
               <div className="flex max-h-48 w-full max-w-xl flex-col overflow-y-auto rounded-sm bg-[#f7f8f6]/92 px-3 py-1">
                 {pairRoutes.map((route) => {
                   const color = pairColors.get(route.routeId) ?? "#1F6B3A"
@@ -504,7 +532,7 @@ export function MapApp() {
                         style={{ background: color, boxShadow: picked ? "0 0 0 2px #E6FF55" : "0 0 0 1px #f7f8f6" }}
                       />
                       <span style={{ color }}>{route.name}</span>
-                      <span className="text-[#5c675f]"> · {pairRole(route, originCity.name, destinationCity.name)}</span>
+                      <span className="text-[#5c675f]"> · {pairRole(route, originCity.name, route.place ?? destinationCity?.name ?? country?.name ?? "")}</span>
                       {route.weekdayTrips > 0 ? (
                         <span style={{ color: route.mode === "train" ? "#8C3A12" : "#1F6B3A" }}> · {route.weekdayTrips}/day</span>
                       ) : null}
@@ -598,6 +626,7 @@ export function MapApp() {
             setSelectedTripId(null)
           }}
           onPlan={(from, to) => void showTrips(from, to)}
+          onCountry={showCountry}
         />
       ) : null}
     </main>

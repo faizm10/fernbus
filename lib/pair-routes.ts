@@ -6,6 +6,9 @@ export type PairRoute = {
   name: string
   mode: Mode
   weekdayTrips: number
+  /** The city in a country search that this route actually reaches. */
+  place?: string
+  placeId?: string
   /** The coach on this route reaches the typed destination after the typed origin. */
   forward: boolean
   /** The two cities are the first and last calls, one of them is a terminus, or both are stops along the way. */
@@ -49,6 +52,54 @@ export function routesJoining(index: NetworkIndex, originId: string, destination
       mode: route.mode,
       weekdayTrips: route.weekdayTrips,
       forward: Boolean(forward),
+      role: starts && ends ? "termini" : starts ? "start" : ends ? "end" : "calls",
+      between,
+    })
+  }
+  const rank = { termini: 0, start: 1, end: 1, calls: 2 }
+  return found.sort((a, b) => rank[a.role] - rank[b.role] || b.weekdayTrips - a.weekdayTrips || a.name.localeCompare(b.name))
+}
+
+export function routesToCountry(index: NetworkIndex, originId: string, countryCode: string): PairRoute[] {
+  const routes = index.routesByCity.get(originId) ?? []
+  const found: PairRoute[] = []
+  for (const route of routes) {
+    const originIndexes: number[] = []
+    const countryIndexes: number[] = []
+    route.cities.forEach((cityId, indexOnRoute) => {
+      if (cityId === originId) originIndexes.push(indexOnRoute)
+      else if (index.cities.get(cityId)?.country === countryCode) countryIndexes.push(indexOnRoute)
+    })
+    if (!originIndexes.length || !countryIndexes.length) continue
+    const forwardTargets = countryIndexes.filter((at) => originIndexes.some((originAt) => originAt < at))
+    const backTargets = countryIndexes.filter((at) => originIndexes.some((originAt) => originAt > at))
+    const forward = forwardTargets.length > 0
+    const targets = forward ? forwardTargets : backTargets
+    if (!targets.length) continue
+    const countryAt = forward ? Math.max(...targets) : Math.min(...targets)
+    const originAt = forward
+      ? Math.max(...originIndexes.filter((at) => at < countryAt))
+      : Math.min(...originIndexes.filter((at) => at > countryAt))
+    const from = Math.min(originAt, countryAt)
+    const to = Math.max(originAt, countryAt)
+    const last = route.cities.length - 1
+    const between: string[] = []
+    for (const cityId of route.cities.slice(from + 1, to)) {
+      if (cityId === originId) continue
+      const name = index.cities.get(cityId)?.name
+      if (!name || between[between.length - 1] === name) continue
+      between.push(name)
+    }
+    const starts = from === 0
+    const ends = to === last
+    found.push({
+      routeId: route.id,
+      name: route.name,
+      mode: route.mode,
+      weekdayTrips: route.weekdayTrips,
+      place: index.cities.get(route.cities[countryAt])?.name,
+      placeId: route.cities[countryAt],
+      forward,
       role: starts && ends ? "termini" : starts ? "start" : ends ? "end" : "calls",
       between,
     })

@@ -1,10 +1,15 @@
+/** Letters only, so İstanbul matches Istanbul. */
+export function fold(value: string) {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+}
+
 /** Lower is a closer hit. Null means the query is not in any field. */
 export function scoreMatch(query: string, fields: string[]) {
-  const needle = query.trim().toLocaleLowerCase()
+  const needle = fold(query.trim())
   if (needle.length < 2) return null
   let best: number | null = null
   for (const field of fields) {
-    const value = field.toLocaleLowerCase()
+    const value = fold(field)
     const at = value.indexOf(needle)
     if (at < 0) continue
     const boundary = at === 0 || value[at - 1] === " " || value[at - 1] === "-" || value[at - 1] === "("

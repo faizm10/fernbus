@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs"
 import path from "node:path"
 import { DatabaseSync, type StatementSync } from "node:sqlite"
-import type { Mode, PlanResult, PlanTrip, RunningLeg } from "@/lib/types"
+import type { Mode, PlanResult, PlanTrip, RouteTimetable, RunningLeg, TimetableTrip } from "@/lib/types"
 
 type Call = { seq: number; cityId: string; arr: number; dep: number }
 type TripGroup = { id: number; routeId: string; calls: Call[] }
@@ -276,6 +276,78 @@ export function planJourney(originId: string, destinationId: string, date: strin
     trips,
     nextDate: trips.length ? null : nextRunningDate(cache, originId, destinationId, date),
   }
+}
+
+export function routeTimetable(routeId: string, date: string): RouteTimetable {
+  const cache = load()
+  if (!routeId || date < cache.start || date > cache.end) return { trips: [], nextDate: null }
+  const services = activeServices(cache, date)
+  if (!services.length) return { trips: [], nextDate: nextRouteDate(cache, routeId, date) }
+  setActive(cache, services)
+  const trips = readRouteTrips(cache, routeId)
+  return { trips, nextDate: trips.length ? null : nextRouteDate(cache, routeId, date) }
+}
+
+function readRouteTrips(cache: Cache, routeId: string): TimetableTrip[] {
+  const rows = cache.db.prepare(`
+    SELECT t.id AS trip_id, c.seq, c.city_id, c.arr_min, c.dep_min
+    FROM trips t
+    JOIN calls c ON c.trip_id = t.id
+    WHERE t.route_id = ?
+      AND t.service_id IN (SELECT service_id FROM active_services)
+    ORDER BY t.id, c.seq
+  `).all(routeId) as { trip_id: number; seq: number; city_id: string; arr_min: number; dep_min: number }[]
+
+  const grouped = new Map<number, Call[]>()
+  for (const row of rows) {
+    const list = grouped.get(row.trip_id) ?? []
+    list.push({ seq: row.seq, cityId: row.city_id, arr: row.arr_min, dep: row.dep_min })
+    grouped.set(row.trip_id, list)
+  }
+
+  const seen = new Set<string>()
+  const trips: TimetableTrip[] = []
+  for (const [id, calls] of grouped) {
+    if (calls.length < 2) continue
+    const signature = calls.map((call) => `${call.cityId}@${call.dep}@${call.arr}`).join("|")
+    if (seen.has(signature)) continue
+    seen.add(signature)
+    const first = calls[0]
+    const last = calls[calls.length - 1]
+    if (!first || !last) continue
+    trips.push({
+      id: String(id),
+      depMin: first.dep,
+      arrMin: last.arr,
+      from: cache.cities.get(first.cityId) ?? first.cityId,
+      to: cache.cities.get(last.cityId) ?? last.cityId,
+      calls: calls.map((call) => ({
+        city: cache.cities.get(call.cityId) ?? call.cityId,
+        arrMin: call.arr,
+        depMin: call.dep,
+      })),
+    })
+  }
+  return trips.sort((a, b) => a.depMin - b.depMin || a.from.localeCompare(b.from))
+}
+
+function nextRouteDate(cache: Cache, routeId: string, date: string) {
+  for (let step = 1; step <= 21; step++) {
+    const next = addDays(date, step)
+    if (next > cache.end) return null
+    const services = activeServices(cache, next)
+    if (!services.length) continue
+    setActive(cache, services)
+    const row = cache.db.prepare(`
+      SELECT 1 AS ok
+      FROM trips
+      WHERE route_id = ?
+        AND service_id IN (SELECT service_id FROM active_services)
+      LIMIT 1
+    `).get(routeId) as { ok: number } | undefined
+    if (row) return next
+  }
+  return null
 }
 
 export function runningAt(date: string, minute: number): RunningLeg[] {

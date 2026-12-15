@@ -10,7 +10,8 @@ import { cityDestinations } from "@/lib/destinations"
 import { defaultDate, formatClock, formatDuration, formatWhen, modeLabel, toIso } from "@/lib/format"
 import { boundsOf, pointAlong, sliceShape, unionBounds } from "@/lib/geo"
 import { indexNetwork } from "@/lib/network"
-import type { MapOverlay, Network, PlanTrip, RunningLeg, VehicleFilter } from "@/lib/types"
+import { colorByRoute } from "@/lib/route-colors"
+import type { MapOverlay, Network, PlanTrip, RouteTimetable, RunningLeg, VehicleFilter } from "@/lib/types"
 
 const NetworkMap = dynamic(() => import("@/components/map/NetworkMap").then((mod) => mod.NetworkMap), { ssr: false })
 
@@ -29,6 +30,11 @@ export function MapApp() {
   const [nextDate, setNextDate] = useState<string | null>(null)
   const [selectedTripId, setSelectedTripId] = useState<string | null>(null)
   const [planStatus, setPlanStatus] = useState<"idle" | "loading" | "ready" | "missing" | "failed">("idle")
+  const [hoverRouteId, setHoverRouteId] = useState<string | null>(null)
+  const [timesOpen, setTimesOpen] = useState(false)
+  const [timetable, setTimetable] = useState<RouteTimetable | null>(null)
+  const [timesStatus, setTimesStatus] = useState<"idle" | "loading" | "ready" | "missing" | "failed">("idle")
+  const [openDeparture, setOpenDeparture] = useState<string | null>(null)
   const [clockOn, setClockOn] = useState(false)
   const [clockMin, setClockMin] = useState<number | null>(null)
   const [legs, setLegs] = useState<RunningLeg[]>([])
@@ -103,6 +109,11 @@ export function MapApp() {
       }
       if (typing) return
       if (event.key === "Escape") {
+        if (timesOpen) {
+          setTimesOpen(false)
+          setOpenDeparture(null)
+          return
+        }
         setPaletteOpen(false)
         setSelectedStopId(null)
         setSelectedRouteId(null)
@@ -120,7 +131,7 @@ export function MapApp() {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [])
+  }, [timesOpen])
 
   async function showTrips(origin: string, destination: string, day = serviceDate) {
     if (!origin || !destination || origin === destination) return
@@ -159,6 +170,44 @@ export function MapApp() {
     () => (index && focusCityId && !selectedTrip && !selectedRoute && !trips ? cityDestinations(index, focusCityId) : []),
     [index, focusCityId, selectedTrip, selectedRoute, trips],
   )
+  const routeColors = useMemo(() => {
+    const ids: string[] = []
+    for (const destination of destinations) {
+      if (!ids.includes(destination.routeId)) ids.push(destination.routeId)
+    }
+    return colorByRoute(ids)
+  }, [destinations])
+  const focusColors = useMemo(() => [...routeColors].map(([id, color]) => ({ id, color })), [routeColors])
+
+  useEffect(() => {
+    if (!timesOpen || !selectedRouteId || !serviceDate) {
+      setTimetable(null)
+      setTimesStatus("idle")
+      setOpenDeparture(null)
+      return
+    }
+    const controller = new AbortController()
+    setTimesStatus("loading")
+    setOpenDeparture(null)
+    fetch(`/api/timetable?id=${encodeURIComponent(selectedRouteId)}&date=${serviceDate}`, { signal: controller.signal })
+      .then(async (response) => {
+        const body = (await response.json()) as RouteTimetable & { error?: string }
+        if (controller.signal.aborted) return
+        if (!response.ok) {
+          setTimetable(null)
+          setTimesStatus(body.error === "missing" ? "missing" : "failed")
+          return
+        }
+        setTimetable({ trips: body.trips ?? [], nextDate: body.nextDate ?? null })
+        setTimesStatus("ready")
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return
+        if (!controller.signal.aborted) setTimesStatus("failed")
+      })
+    return () => controller.abort()
+  }, [timesOpen, selectedRouteId, serviceDate])
+
   const tracks = useMemo(() => {
     if (!index || !clockOn) return []
     return legs.flatMap((leg) => {
@@ -230,7 +279,8 @@ export function MapApp() {
           : null
 
   return (
-    <main className="relative h-dvh w-full overflow-hidden">
+    <main className="flex h-dvh w-full flex-col overflow-hidden">
+      <div className="relative h-[95%] min-h-0">
       <NetworkMap
         network={network}
         vehicle={vehicle}
@@ -243,6 +293,8 @@ export function MapApp() {
         overlay={overlay}
         focusBounds={focusBounds}
         coaches={coaches}
+        focusColors={focusColors}
+        hoverRouteId={hoverRouteId}
         onSelectRoute={(id) => {
           setSelectedRouteId(id)
           setSelectedStopId(null)
@@ -280,58 +332,113 @@ export function MapApp() {
           </span>
         </div>
 
-        <p className="credit pointer-events-auto absolute bottom-2 left-16 max-w-[280px]">
-          Schedule from {network?.feed.publisher ?? "FlixMobility Tech GmbH"}. Data under{" "}
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <a href="https://opendatacommons.org/licenses/odbl/1.0/" target="_blank" rel="noreferrer" className="underline" />
-              }
-            >
-              ODbL
-            </TooltipTrigger>
-            <TooltipContent>Open Database License</TooltipContent>
-          </Tooltip>
-          . Not an official Flix site.{" "}
-          <Link href="/sources" className="underline">Sources</Link>
-          {" · "}
-          <Link href="/privacy" className="underline">Privacy</Link>
-          {" · "}
-          <Link href="/routes" className="underline">Routes</Link>
-          {" · "}
-          <Link href="/mcp" className="underline">Agents</Link>
-        </p>
-
         {loadError ? (
           <p className="absolute top-12 left-3 text-sm">The network file is missing. Run npm run build:data, then refresh.</p>
         ) : null}
         {!network && !loadError ? <p className="absolute top-12 left-3 font-mono text-[11px]">Loading the network…</p> : null}
 
         {blind || trips || planStatus === "loading" || planStatus === "missing" || planStatus === "failed" ? (
-          <div className="pointer-events-auto absolute right-3 bottom-20 left-3 flex flex-col items-center gap-2">
+          <div className="pointer-events-auto absolute right-14 bottom-4 left-3 flex flex-col items-center gap-2">
             {blind ? <DestinationBlind text={blind.text} time={blind.time} /> : null}
-            {selectedRoute && selectedRoute.weekdayTrips === 0 ? (
-              <p className="text-xs text-[#1a2420]">Does not run on weekdays in this timetable.</p>
-            ) : null}
-            {selectedRoute && selectedRoute.weekdayTrips > 0 ? (
+            {selectedRoute ? (
               <p className="font-mono text-[11px] text-[#1a2420]">
-                {selectedRoute.weekdayTrips}/day · {modeLabel(selectedRoute.mode)}
-                {selectedRoute.lastMin != null && selectedRoute.firstMin != null ? ` · ${formatClock(selectedRoute.firstMin)}–${formatClock(selectedRoute.lastMin)}` : ""}
+                {selectedRoute.weekdayTrips > 0 ? (
+                  <>
+                    {selectedRoute.weekdayTrips}/day · {modeLabel(selectedRoute.mode)}
+                    {selectedRoute.lastMin != null && selectedRoute.firstMin != null ? ` · ${formatClock(selectedRoute.firstMin)}–${formatClock(selectedRoute.lastMin)}` : ""}
+                  </>
+                ) : (
+                  "Weekends only"
+                )}
+                {" · "}
+                <button
+                  type="button"
+                  className="uppercase underline"
+                  style={{ color: timesOpen ? (selectedRoute.mode === "train" ? "#8C3A12" : "#1F6B3A") : undefined }}
+                  onClick={() => setTimesOpen((open) => !open)}
+                >
+                  Times
+                </button>
+                {timesOpen ? <span className="text-[#5c675f]"> · {formatWhen(serviceDate)}</span> : null}
               </p>
             ) : null}
+            {timesOpen && selectedRoute ? (
+              <div className="flex max-h-48 w-full max-w-xl flex-col overflow-y-auto rounded-sm bg-[#f7f8f6]/92 px-3 py-1">
+                {timesStatus === "loading" ? <p className="py-1 text-center font-mono text-[11px]">Reading the timetable…</p> : null}
+                {timesStatus === "missing" ? <p className="py-1 text-center text-sm">The timetable is not built yet.</p> : null}
+                {timesStatus === "failed" ? <p className="py-1 text-center text-sm">The timetable could not be read.</p> : null}
+                {timesStatus === "ready" && timetable && timetable.trips.length === 0 ? (
+                  <div className="py-1 text-center text-sm text-[#1a2420]">
+                    <p>No departure that day.</p>
+                    {timetable.nextDate ? (
+                      <button type="button" className="mt-1 underline" onClick={() => setDate(timetable.nextDate)}>
+                        Next departure is {formatWhen(timetable.nextDate)}.
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+                {timesStatus === "ready" && timetable
+                  ? timetable.trips.map((departure) => {
+                      const open = openDeparture === departure.id
+                      const ink = selectedRoute.mode === "train" ? "#8C3A12" : "#1F6B3A"
+                      return (
+                        <div key={departure.id}>
+                          <button
+                            type="button"
+                            className="w-full py-0.5 text-center font-mono text-[11px]"
+                            style={{ color: open ? ink : "#1a2420" }}
+                            onClick={() => setOpenDeparture((current) => (current === departure.id ? null : departure.id))}
+                          >
+                            {formatClock(departure.depMin)} {departure.from} — {departure.to} · {formatDuration(departure.arrMin - departure.depMin)}
+                          </button>
+                          {open ? (
+                            <div className="mx-auto w-fit pb-1 text-left font-mono text-[11px]">
+                              {departure.calls.map((call, index) => {
+                                const last = index === departure.calls.length - 1
+                                const clock = last ? call.arrMin : call.depMin
+                                return (
+                                  <p key={`${departure.id}-${index}`}>
+                                    <span className="inline-block w-16" style={{ color: ink }}>{formatClock(clock)}</span>
+                                    {call.city}
+                                  </p>
+                                )
+                              })}
+                            </div>
+                          ) : null}
+                        </div>
+                      )
+                    })
+                  : null}
+              </div>
+            ) : null}
             {destinations.length > 0 ? (
-              <div className="flex max-h-40 w-full max-w-xl flex-col overflow-y-auto">
-                {destinations.map((destination) => (
-                  <button
-                    key={destination.cityId}
-                    type="button"
-                    className="py-0.5 text-center font-mono text-[11px] text-[#1a2420]"
-                    onClick={() => focusCityId && void showTrips(focusCityId, destination.cityId)}
-                  >
-                    {destination.name} · {destination.routeName}
-                    {destination.weekdayTrips > 0 ? ` · ${destination.weekdayTrips}/day` : ""}
-                  </button>
-                ))}
+              <div className="flex max-h-48 w-full max-w-xl flex-col overflow-y-auto rounded-sm bg-[#f7f8f6]/92 px-3 py-1">
+                {destinations.map((destination) => {
+                  const color = routeColors.get(destination.routeId) ?? "#1F6B3A"
+                  const hot = hoverRouteId === destination.routeId
+                  return (
+                    <button
+                      key={destination.cityId}
+                      type="button"
+                      className="py-0.5 text-center font-mono text-[11px]"
+                      onMouseEnter={() => setHoverRouteId(destination.routeId)}
+                      onMouseLeave={() => setHoverRouteId((current) => (current === destination.routeId ? null : current))}
+                      onFocus={() => setHoverRouteId(destination.routeId)}
+                      onBlur={() => setHoverRouteId(null)}
+                      onClick={() => focusCityId && void showTrips(focusCityId, destination.cityId)}
+                    >
+                      <span
+                        className="mr-1.5 inline-block size-1.5 rounded-full align-middle"
+                        style={{ background: color, boxShadow: hot ? "0 0 0 2px #E6FF55" : "0 0 0 1px #f7f8f6" }}
+                      />
+                      <span style={{ color }}>{destination.name}</span>
+                      <span className="text-[#5c675f]"> · {destination.routeName}</span>
+                      {destination.weekdayTrips > 0 ? (
+                        <span style={{ color: destination.mode === "train" ? "#8C3A12" : "#1F6B3A" }}> · {destination.weekdayTrips}/day</span>
+                      ) : null}
+                    </button>
+                  )
+                })}
               </div>
             ) : null}
             {selectedStop && !selectedRoute ? (
@@ -365,7 +472,7 @@ export function MapApp() {
               </div>
             ) : null}
             {trips && trips.length > 0 ? (
-              <div className="flex max-h-40 w-full max-w-xl flex-col overflow-y-auto">
+              <div className="flex max-h-40 w-full max-w-xl flex-col overflow-y-auto rounded-sm bg-[#f7f8f6]/92 px-3 py-1">
                 {trips.map((trip) => {
                   const last = trip.legs[trip.legs.length - 1]
                   const selected = trip.id === selectedTripId
@@ -374,7 +481,8 @@ export function MapApp() {
                       key={trip.id}
                       type="button"
                       onClick={() => setSelectedTripId(trip.id)}
-                      className={`py-1 text-center font-mono text-[11px] ${selected ? "text-[#1a2420]" : "text-[#5c675f]"}`}
+                      className="py-1 text-center font-mono text-[11px]"
+                      style={{ color: selected ? (trip.legs[0].mode === "train" ? "#8C3A12" : "#1F6B3A") : "#5c675f" }}
                     >
                       {formatClock(trip.depMin)} {trip.legs[0].from} — {last.to} · {formatDuration(trip.arrMin - trip.depMin)}
                       {trip.kind === "direct"
@@ -388,6 +496,31 @@ export function MapApp() {
           </div>
         ) : null}
       </div>
+      </div>
+
+      <footer className="flex h-[5%] min-h-8 items-center border-t border-[#d5ddd6] bg-[#F7F8F6] px-4">
+        <p className="credit">
+          Schedule from {network?.feed.publisher ?? "FlixMobility Tech GmbH"}. Data under{" "}
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <a href="https://opendatacommons.org/licenses/odbl/1.0/" target="_blank" rel="noreferrer" className="underline" />
+              }
+            >
+              ODbL
+            </TooltipTrigger>
+            <TooltipContent>Open Database License</TooltipContent>
+          </Tooltip>
+          . Not an official Flix site.{" "}
+          <Link href="/sources" className="underline">Sources</Link>
+          {" · "}
+          <Link href="/privacy" className="underline">Privacy</Link>
+          {" · "}
+          <Link href="/routes" className="underline">Routes</Link>
+          {" · "}
+          <Link href="/mcp" className="underline">Agents</Link>
+        </p>
+      </footer>
 
       {network ? (
         <SearchPalette

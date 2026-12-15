@@ -1,4 +1,11 @@
 import { TextPage } from "@/components/text-page"
+import { pageMeta } from "@/lib/site"
+
+export const metadata = pageMeta(
+  "Privacy",
+  "Roadblind has no account and saves no trips. The timetable query stays on this server. Mapbox receives the basemap requests.",
+  "/privacy",
+)
 
 export default function PrivacyPage() {
   return (

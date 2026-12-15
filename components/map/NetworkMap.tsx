@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import mapboxgl, {
+  type ExpressionSpecification,
   type FilterSpecification,
   type GeoJSONSource,
   type Map as MbMap,
@@ -27,6 +28,8 @@ type Props = {
   overlay: MapOverlay | null
   focusBounds: [number, number, number, number] | null
   coaches: { lon: number; lat: number; mode: Mode }[]
+  focusColors: { id: string; color: string }[]
+  hoverRouteId: string | null
   onSelectRoute: (id: string) => void
   onSelectStop: (id: string) => void
 }
@@ -43,6 +46,8 @@ export function NetworkMap({
   overlay,
   focusBounds,
   coaches,
+  focusColors,
+  hoverRouteId,
   onSelectRoute,
   onSelectStop,
 }: Props) {
@@ -206,26 +211,41 @@ export function NetworkMap({
     if (!dimNetwork && focusCityId) parts.push([">=", ["index-of", `,${focusCityId},`, ["get", "cities"]], 0])
     const lineFilter: FilterSpecification | null = parts.length ? (["all", ...parts] as FilterSpecification) : null
     map.setFilter("routes-line", lineFilter)
-    const casing = ["all", ["==", ["get", "id"], selectedRouteId && !dimNetwork ? selectedRouteId : ""], ...(lineFilter ? [lineFilter] : [])] as FilterSpecification
-    map.setFilter("routes-casing", casing)
     const picked = selectedRouteId && !dimNetwork ? selectedRouteId : ""
+    const hover = !picked && hoverRouteId ? hoverRouteId : ""
+    const marked = picked || hover
+    const colors = !picked && !dimNetwork ? focusColors : []
+    const casing = ["all", ["==", ["get", "id"], marked], ...(lineFilter ? [lineFilter] : [])] as FilterSpecification
+    map.setFilter("routes-casing", casing)
+    const fallback = ["match", ["get", "mode"], "train", "#8C3A12", "#1F6B3A"]
+    const pairs = colors.flatMap((item) => [item.id, item.color])
+    map.setPaintProperty("routes-line", "line-color", (pairs.length ? ["match", ["get", "id"], ...pairs, fallback] : fallback) as ExpressionSpecification)
+    const colored = colors.length ? ["in", ["get", "id"], ["literal", colors.map((item) => item.id)]] : null
+    const emphasis = marked ? ["==", ["get", "id"], marked] : null
     map.setPaintProperty(
       "routes-line",
       "line-opacity",
-      dimNetwork ? 0.12 : picked ? ["case", ["==", ["get", "id"], picked], 1, 0.1] : 0.38,
+      dimNetwork ? 0.12 : emphasis && colored ? ["case", emphasis, 1, colored, 0.34, 0.1] : emphasis ? ["case", emphasis, 1, 0.1] : colored ? ["case", colored, 0.92, 0.16] : 0.38,
     )
+    const widthAt = (hot: number, marked: number, rest: number) =>
+      emphasis && colored ? ["case", emphasis, hot, colored, marked, rest] : emphasis ? ["case", emphasis, hot, rest] : colored ? ["case", colored, marked, rest] : rest
     map.setPaintProperty("routes-line", "line-width", [
       "interpolate",
       ["linear"],
       ["zoom"],
       3,
-      ["case", ["==", ["get", "id"], picked], 1.6, 0.6],
+      widthAt(1.8, 1.15, 0.6),
       6,
-      ["case", ["==", ["get", "id"], picked], 2.4, 1.1],
+      widthAt(2.6, 1.7, 1.1),
       10,
-      ["case", ["==", ["get", "id"], picked], 3.2, 1.8],
+      widthAt(3.4, 2.2, 1.8),
     ])
-  }, [ready, vehicle, country, focusCityId, selectedRouteId, dimNetwork])
+    map.setLayoutProperty(
+      "routes-line",
+      "line-sort-key",
+      emphasis && colored ? ["case", emphasis, 2, colored, 1, 0] : emphasis ? ["case", emphasis, 2, 0] : colored ? ["case", colored, 1, 0] : 0,
+    )
+  }, [ready, vehicle, country, focusCityId, selectedRouteId, dimNetwork, focusColors, hoverRouteId])
 
   useEffect(() => {
     const map = mapRef.current

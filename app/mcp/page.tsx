@@ -1,4 +1,11 @@
 import { TextPage } from "@/components/text-page"
+import { pageMeta } from "@/lib/site"
+
+export const metadata = pageMeta(
+  "Agents",
+  "HTTP tools for the European coach timetable. Search a city, plan a trip, and read a route. No fares and no live vehicles.",
+  "/mcp",
+)
 
 export default function McpPage() {
   return (

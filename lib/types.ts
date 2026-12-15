@@ -71,6 +71,26 @@ export type PlanResult = {
   nextDate: string | null
 }
 
+export type TimetableCall = {
+  city: string
+  arrMin: number
+  depMin: number
+}
+
+export type TimetableTrip = {
+  id: string
+  depMin: number
+  arrMin: number
+  from: string
+  to: string
+  calls: TimetableCall[]
+}
+
+export type RouteTimetable = {
+  trips: TimetableTrip[]
+  nextDate: string | null
+}
+
 export type RunningLeg = {
   routeId: string
   mode: Mode

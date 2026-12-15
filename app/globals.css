@@ -199,9 +199,7 @@
 }
 
 .credit {
-  max-width: 280px;
   color: var(--muted-ink);
   font-size: 11px;
-  line-height: 1.4;
-  text-shadow: 0 0 4px #f7f8f6, 0 0 4px #f7f8f6;
+  line-height: 1.3;
 }

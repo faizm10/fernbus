@@ -98,7 +98,8 @@
         "parameters": [
           { "name": "date", "in": "query", "required": true, "schema": { "type": "string" } },
           { "name": "minute", "in": "query", "required": true, "schema": { "type": "integer" } },
-          { "name": "region", "in": "query", "schema": { "type": "string", "enum": ["eu", "us"], "default": "eu" }, "description": "Europe or North America. Defaults to eu." }
+          { "name": "region", "in": "query", "schema": { "type": "string", "enum": ["eu", "us"], "default": "eu" }, "description": "Europe or North America. Defaults to eu." },
+          { "name": "span", "in": "query", "schema": { "type": "integer", "minimum": 0, "maximum": 120, "default": 0 }, "description": "Also include legs that leave within this many minutes after the minute." }
         ],
         "responses": { "200": { "description": "Scheduled coaches" } }
       }

@@ -69,3 +69,36 @@ function nearest(coords: [number, number][], lon: number, lat: number) {
   }
   return best
 }
+
+export type Measured = { coords: [number, number][]; lengths: number[]; total: number }
+
+/** Cumulative lengths once, so a moving dot does not re-measure its trace every frame. */
+export function measure(coords: [number, number][]): Measured {
+  const lengths = [0]
+  let total = 0
+  for (let i = 1; i < coords.length; i++) {
+    const dx = (coords[i][0] - coords[i - 1][0]) * Math.cos((((coords[i][1] + coords[i - 1][1]) / 2) * Math.PI) / 180)
+    const dy = coords[i][1] - coords[i - 1][1]
+    total += Math.hypot(dx, dy)
+    lengths.push(total)
+  }
+  return { coords, lengths, total }
+}
+
+export function pointOn(line: Measured, progress: number): [number, number] | null {
+  const { coords, lengths, total } = line
+  if (!coords.length) return null
+  if (coords.length === 1 || progress <= 0 || total === 0) return coords[0]
+  if (progress >= 1) return coords[coords.length - 1]
+  const target = progress * total
+  let lo = 1
+  let hi = coords.length - 1
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (lengths[mid] < target) lo = mid + 1
+    else hi = mid
+  }
+  const span = lengths[lo] - lengths[lo - 1]
+  const t = span === 0 ? 0 : (target - lengths[lo - 1]) / span
+  return [coords[lo - 1][0] + (coords[lo][0] - coords[lo - 1][0]) * t, coords[lo - 1][1] + (coords[lo][1] - coords[lo - 1][1]) * t]
+}

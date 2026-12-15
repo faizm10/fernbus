@@ -1,34 +1,36 @@
-import { destinationsFor, loadNetwork, networkIndex, searchPlaces } from "./catalog.ts"
+import { destinationsFor, loadNetwork, networkIndex, resolveRegion, searchPlaces } from "./catalog.ts"
 import { formatClock, formatDuration, fold } from "./format.ts"
 import { matchSide, planQuery } from "./match.ts"
 import { pairRole, routesJoining, routesToCountry, type PairRoute } from "./pair-routes.ts"
 import { planJourney, routeTimetable } from "./plan.ts"
-import type { Mode, PlanTrip } from "./types.ts"
+import type { Mode, PlanTrip, Region } from "./types.ts"
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 
-export function prepareTrip(input: { query?: string; stops?: string[]; date?: string; mode?: Mode }) {
-  const network = loadNetwork()
+export function prepareTrip(input: { query?: string; stops?: string[]; date?: string; mode?: Mode; region?: Region }) {
+  const stops = (input.stops ?? []).map((stop) => stop.trim()).filter(Boolean)
+  const query = input.query?.trim() ?? ""
+  const parts = query.split(/\s+to\s+/i).map((part) => part.trim()).filter(Boolean)
+  const tokens = stops.length ? stops : parts.length ? parts : query ? [query] : []
+  const region = resolveRegion(input.region, tokens, "place")
+  const network = loadNetwork(region)
   const date = input.date?.trim() || null
   if (date && !DATE.test(date)) return { error: "bad date" }
   if (date && (date < network.feed.start || date > network.feed.end)) {
-    return { error: "outside", feed: network.feed }
+    return { error: "outside", feed: network.feed, region }
   }
   const mode = input.mode
-  const stops = (input.stops ?? []).map((stop) => stop.trim()).filter(Boolean)
-  if (stops.length >= 2) return planStops(stops, date, mode)
-  if (stops.length === 1) return describePlace(stops[0] ?? "", date, mode)
+  if (stops.length >= 2) return planStops(stops, date, mode, region)
+  if (stops.length === 1) return describePlace(stops[0] ?? "", date, mode, region)
 
-  const query = input.query?.trim() ?? ""
   if (query.length < 2) return { error: "empty" }
-  const parts = query.split(/\s+to\s+/i).map((part) => part.trim()).filter(Boolean)
-  if (parts.length > 2) return planStops(parts, date, mode)
-  if (parts.length === 2) return preparePair(query, date, mode)
-  return describePlace(query, date, mode)
+  if (parts.length > 2) return planStops(parts, date, mode, region)
+  if (parts.length === 2) return preparePair(query, date, mode, region)
+  return describePlace(query, date, mode, region)
 }
 
-export function presentJourney(originId: string, destinationId: string, date: string, mode?: Mode) {
-  const result = planJourney(originId, destinationId, date)
+export function presentJourney(originId: string, destinationId: string, date: string, mode?: Mode, region: Region = "eu") {
+  const result = planJourney(originId, destinationId, date, region)
   const trips = result.trips.filter((trip) => !mode || trip.legs.every((leg) => leg.mode === mode))
   return {
     nextDate: trips.length ? null : result.nextDate,
@@ -36,9 +38,9 @@ export function presentJourney(originId: string, destinationId: string, date: st
   }
 }
 
-export function presentTimetable(routeId: string, date: string) {
+export function presentTimetable(routeId: string, date: string, region: Region = "eu") {
   if (!DATE.test(date)) return { error: "bad date" }
-  const result = routeTimetable(routeId, date)
+  const result = routeTimetable(routeId, date, region)
   return {
     nextDate: result.nextDate,
     trips: result.trips.map((trip) => ({
@@ -56,8 +58,8 @@ export function presentTimetable(routeId: string, date: string) {
   }
 }
 
-function preparePair(query: string, date: string | null, mode?: Mode) {
-  const network = loadNetwork()
+function preparePair(query: string, date: string | null, mode: Mode | undefined, region: Region) {
+  const network = loadNetwork(region)
   const plan = planQuery(network, query)
   if (!plan) {
     const parts = query.split(/\s+to\s+/i)
@@ -68,12 +70,12 @@ function preparePair(query: string, date: string | null, mode?: Mode) {
       hint: "Name a city on at least one side. Two countries have no single coach.",
     }
   }
-  if (plan.kind === "country") return roadsToCountry(plan.from.id, plan.country.code, date, mode)
-  return hop(plan.from.id, plan.to.id, date, mode)
+  if (plan.kind === "country") return roadsToCountry(plan.from.id, plan.country.code, date, mode, region)
+  return hop(plan.from.id, plan.to.id, date, mode, region)
 }
 
-function describePlace(token: string, date: string | null, mode?: Mode) {
-  const network = loadNetwork()
+function describePlace(token: string, date: string | null, mode: Mode | undefined, region: Region) {
+  const network = loadNetwork(region)
   const side = matchSide(network, token)
   if (side.countryWins && side.country) {
     return {
@@ -83,9 +85,9 @@ function describePlace(token: string, date: string | null, mode?: Mode) {
       hint: "Add a city, as in Zagreb to " + side.country.name + ".",
     }
   }
-  const city = resolveCity(token)
-  if (!city) return { error: "unknown", query: token, cities: searchPlaces(token) }
-  const destinations = (destinationsFor(city.id) ?? [])
+  const city = resolveCity(token, region)
+  if (!city) return { error: "unknown", query: token, cities: searchPlaces(token, region) }
+  const destinations = (destinationsFor(city.id, region) ?? [])
     .filter((destination) => !mode || destination.mode === mode)
     .slice(0, 12)
     .map((destination) => ({
@@ -99,13 +101,13 @@ function describePlace(token: string, date: string | null, mode?: Mode) {
   return { kind: "city", city, date, destinations }
 }
 
-function planStops(stops: string[], date: string | null, mode?: Mode) {
-  const resolved = stops.map((stop) => ({ stop, city: resolveCity(stop) }))
+function planStops(stops: string[], date: string | null, mode: Mode | undefined, region: Region) {
+  const resolved = stops.map((stop) => ({ stop, city: resolveCity(stop, region) }))
   const missing = resolved.filter((item) => !item.city)
   if (missing.length) {
     return {
       error: "unknown",
-      missing: missing.map((item) => ({ stop: item.stop, cities: searchPlaces(item.stop) })),
+      missing: missing.map((item) => ({ stop: item.stop, cities: searchPlaces(item.stop, region) })),
     }
   }
   const cities = resolved.map((item) => item.city!)
@@ -113,7 +115,7 @@ function planStops(stops: string[], date: string | null, mode?: Mode) {
   for (let index = 0; index < cities.length - 1; index++) {
     const from = cities[index]!
     const to = cities[index + 1]!
-    legs.push(hop(from.id, to.id, date, mode))
+    legs.push(hop(from.id, to.id, date, mode, region))
   }
   return {
     kind: "itinerary",
@@ -127,13 +129,13 @@ function planStops(stops: string[], date: string | null, mode?: Mode) {
   }
 }
 
-function hop(originId: string, destinationId: string, date: string | null, mode?: Mode) {
-  const index = networkIndex()
+function hop(originId: string, destinationId: string, date: string | null, mode: Mode | undefined, region: Region) {
+  const index = networkIndex(region)
   const origin = index.cities.get(originId)
   const destination = index.cities.get(destinationId)
   if (!origin || !destination) return { error: "unknown", originId, destinationId }
   const roads = presentRoads(routesJoining(index, originId, destinationId), origin.name, destination.name, mode)
-  const timed = date ? presentJourney(originId, destinationId, date, mode) : null
+  const timed = date ? presentJourney(originId, destinationId, date, mode, region) : null
   return {
     from: { id: origin.id, name: origin.name, country: origin.country },
     to: { id: destination.id, name: destination.name, country: destination.country },
@@ -144,14 +146,14 @@ function hop(originId: string, destinationId: string, date: string | null, mode?
   }
 }
 
-function roadsToCountry(originId: string, countryCode: string, date: string | null, mode?: Mode) {
-  const index = networkIndex()
+function roadsToCountry(originId: string, countryCode: string, date: string | null, mode: Mode | undefined, region: Region) {
+  const index = networkIndex(region)
   const origin = index.cities.get(originId)
-  const country = loadNetwork().countries.find((item) => item.code === countryCode)
+  const country = loadNetwork(region).countries.find((item) => item.code === countryCode)
   if (!origin || !country) return { error: "unknown" }
   const roads = routesToCountry(index, originId, countryCode).filter((road) => !mode || road.mode === mode)
   const listed = roads.slice(0, 8).map((road) => {
-    const sample = date && road.placeId ? sampleOnRoute(originId, road.placeId, road.routeId, date, mode) : null
+    const sample = date && road.placeId ? sampleOnRoute(originId, road.placeId, road.routeId, date, mode, region) : null
     return { ...presentRoad(road, origin.name, road.place ?? country.name), coach: sample }
   })
   return {
@@ -165,9 +167,9 @@ function roadsToCountry(originId: string, countryCode: string, date: string | nu
   }
 }
 
-function sampleOnRoute(originId: string, placeId: string, routeId: string, date: string, mode?: Mode) {
+function sampleOnRoute(originId: string, placeId: string, routeId: string, date: string, mode: Mode | undefined, region: Region) {
   try {
-    const result = planJourney(originId, placeId, date)
+    const result = planJourney(originId, placeId, date, region)
     const trips = result.trips.filter(
       (trip) => trip.kind === "direct" && trip.legs[0]?.routeId === routeId && (!mode || trip.legs.every((leg) => leg.mode === mode)),
     )
@@ -194,11 +196,11 @@ function presentRoad(road: PairRoute, origin: string, destination: string) {
   }
 }
 
-function resolveCity(token: string) {
-  const network = loadNetwork()
+function resolveCity(token: string, region: Region) {
+  const network = loadNetwork(region)
   const byId = network.cities.find((city) => city.id === token)
   if (byId) return { id: byId.id, name: byId.name, country: byId.country }
-  const places = searchPlaces(token)
+  const places = searchPlaces(token, region)
   const exact = places.find((place) => fold(place.name) === fold(token))
   return exact ?? places[0] ?? null
 }

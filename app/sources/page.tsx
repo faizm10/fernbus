@@ -3,7 +3,7 @@ import { pageMeta, siteName, siteUrl } from "@/lib/site"
 
 export const metadata = pageMeta(
   "Sources",
-  "The European coach timetable comes from the public FlixMobility Tech GmbH GTFS feed, under the Open Database License. Not an official Flix site.",
+  "The European and North American coach timetables come from the public FlixMobility Tech GmbH GTFS feeds, under the Open Database License. Not an official Flix or Greyhound site.",
   "/sources",
 )
 
@@ -13,7 +13,7 @@ const jsonLd = {
   name: "Sources",
   url: `${siteUrl}/sources`,
   isPartOf: { "@type": "WebSite", name: siteName, url: siteUrl },
-  citation: "https://gtfs.gis.flix.tech/gtfs_generic_eu.zip",
+  citation: ["https://gtfs.gis.flix.tech/gtfs_generic_eu.zip", "https://gtfs.gis.flix.tech/gtfs_generic_us.zip"],
   license: "https://opendatacommons.org/licenses/odbl/1.0/",
 }
 
@@ -22,18 +22,22 @@ export default function SourcesPage() {
     <TextPage title="Sources">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
       <p>
-        The timetable is the public European feed published by FlixMobility Tech GmbH at{" "}
+        The timetables are the public feeds published by FlixMobility Tech GmbH. Europe is{" "}
         <a className="underline" href="https://gtfs.gis.flix.tech/gtfs_generic_eu.zip">
           gtfs_generic_eu.zip
         </a>
-        . The Great Britain archive is not included.
+        . North America is{" "}
+        <a className="underline" href="https://gtfs.gis.flix.tech/gtfs_generic_us.zip">
+          gtfs_generic_us.zip
+        </a>
+        , and it includes FlixBus and Greyhound. The Great Britain archive is not included.
       </p>
       <p>
-        The data is under the{" "}
+        Both feeds are under the{" "}
         <a className="underline" href="https://opendatacommons.org/licenses/odbl/1.0/">
           Open Database License
         </a>
-        . This is not an official Flix site, and the feed has no fares.
+        . This is not an official Flix or Greyhound site. The feeds have no fares and no live vehicles.
       </p>
       <p>
         The basemap is Mapbox Light. Where the published shape leaves a stop-to-stop gap, Mapbox Directions driving fills that gap only.

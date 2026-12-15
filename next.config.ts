@@ -6,9 +6,9 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   outputFileTracingIncludes: {
-    "/api/plan": ["./data/planner.sqlite"],
-    "/api/running": ["./data/planner.sqlite"],
-    "/api/timetable": ["./data/planner.sqlite"],
+    "/api/plan": ["./data/planner.sqlite", "./data/us/planner.sqlite"],
+    "/api/running": ["./data/planner.sqlite", "./data/us/planner.sqlite"],
+    "/api/timetable": ["./data/planner.sqlite", "./data/us/planner.sqlite"],
   },
   turbopack: {
     root: path.dirname(fileURLToPath(import.meta.url)),

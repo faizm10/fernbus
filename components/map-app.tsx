@@ -12,14 +12,17 @@ import { boundsOf, pointAlong, sliceShape, unionBounds } from "@/lib/geo"
 import { connectingHubs } from "@/lib/connections"
 import { indexNetwork } from "@/lib/network"
 import { pairRole, routesJoining, routesToCountry } from "@/lib/pair-routes"
-import { colorByRoute } from "@/lib/route-colors"
-import type { MapOverlay, Network, PlanTrip, RouteTimetable, RunningLeg, VehicleFilter } from "@/lib/types"
+import { colorByRoute, matchesVehicle, restingColor } from "@/lib/route-colors"
+import type { MapOverlay, Network, PlanTrip, Region, RouteTimetable, RunningLeg, VehicleFilter } from "@/lib/types"
 
 const NetworkMap = dynamic(() => import("@/components/map/NetworkMap").then((mod) => mod.NetworkMap), { ssr: false })
 
 export function MapApp() {
+  const [region, setRegion] = useState<Region>("eu")
+  const [frame, setFrame] = useState(0)
   const [network, setNetwork] = useState<Network | null>(null)
   const [loadError, setLoadError] = useState(false)
+  const openedRoute = useRef(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [vehicle, setVehicle] = useState<VehicleFilter>("all")
   const [focusCityId, setFocusCityId] = useState<string | null>(null)
@@ -45,7 +48,9 @@ export function MapApp() {
 
   useEffect(() => {
     let cancelled = false
-    fetch("/data/network.json")
+    const url = region === "us" ? "/data/us/network.json" : "/data/network.json"
+    setLoadError(false)
+    fetch(url)
       .then((response) => {
         if (!response.ok) throw new Error("missing")
         return response.json() as Promise<Network>
@@ -54,8 +59,10 @@ export function MapApp() {
         if (cancelled) return
         setNetwork(data)
         setDate(defaultDate(data.feed.start, data.feed.end))
+        if (openedRoute.current) return
+        openedRoute.current = true
         const routeId = new URLSearchParams(window.location.search).get("route")
-        if (routeId && data.routes.some((route) => route.id === routeId)) setSelectedRouteId(routeId)
+        if (region === "eu" && routeId && data.routes.some((route) => route.id === routeId)) setSelectedRouteId(routeId)
       })
       .catch(() => {
         if (!cancelled) setLoadError(true)
@@ -63,7 +70,7 @@ export function MapApp() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [region])
 
   const index = useMemo(() => (network ? indexNetwork(network) : null), [network])
   const selectedRoute = selectedRouteId && index ? index.routes.get(selectedRouteId) ?? null : null
@@ -80,8 +87,13 @@ export function MapApp() {
       : destinationId && originId !== destinationId
         ? routesJoining(index, originId, destinationId)
         : []
-    return routes.filter((route) => vehicle === "all" || route.mode === vehicle)
+    return routes.filter((route) => matchesVehicle(route, vehicle))
   }, [index, originId, destinationId, countryCode, vehicle])
+
+  useEffect(() => {
+    if (planStatus !== "ready" || !trips?.length || selectedTripId || pairRoutes.length > 0) return
+    setSelectedTripId(trips[0].id)
+  }, [planStatus, trips, selectedTripId, pairRoutes.length])
   const pairColors = useMemo(() => colorByRoute(pairRoutes.map((route) => route.routeId)), [pairRoutes])
   const showingPairs = pairRoutes.length > 0 && !selectedTrip && !selectedRoute
   const planning = Boolean(selectedTrip) || showingPairs
@@ -94,7 +106,7 @@ export function MapApp() {
         const from = index.cities.get(leg.fromCityId)
         const to = index.cities.get(leg.toCityId)
         if (!route || !from || !to) return []
-        return [{ mode: leg.mode, coords: sliceShape(route.shape, from, to) }]
+        return [{ mode: leg.mode, agency: route.agency, coords: sliceShape(route.shape, from, to) }]
       })
       const viaCity = selectedTrip.viaCityId ? index.cities.get(selectedTrip.viaCityId) : null
       return {
@@ -121,7 +133,7 @@ export function MapApp() {
     if (overlay?.lines.length) return boundsOf(overlay.lines.flatMap((line) => line.coords))
     if (selectedRoute) return selectedRoute.bbox
     if (focusCityId) {
-      const routes = (index.routesByCity.get(focusCityId) ?? []).filter((route) => vehicle === "all" || route.mode === vehicle)
+      const routes = (index.routesByCity.get(focusCityId) ?? []).filter((route) => matchesVehicle(route, vehicle))
       const city = index.cities.get(focusCityId)
       if (!routes.length && city) return [city.lon - 0.8, city.lat - 0.8, city.lon + 0.8, city.lat + 0.8] as [number, number, number, number]
       return unionBounds(routes.map((route) => route.bbox))
@@ -158,12 +170,17 @@ export function MapApp() {
         setPlanStatus("idle")
         return
       }
-      if (event.key.toLowerCase() === "b") setVehicle((current) => (current === "bus" ? "all" : "bus"))
-      if (event.key.toLowerCase() === "t") setVehicle((current) => (current === "train" ? "all" : "train"))
+      if (region === "us") {
+        if (event.key.toLowerCase() === "f") setVehicle((current) => (current === "flix" ? "all" : "flix"))
+        if (event.key.toLowerCase() === "g") setVehicle((current) => (current === "greyhound" ? "all" : "greyhound"))
+      } else {
+        if (event.key.toLowerCase() === "b") setVehicle((current) => (current === "bus" ? "all" : "bus"))
+        if (event.key.toLowerCase() === "t") setVehicle((current) => (current === "train" ? "all" : "train"))
+      }
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [timesOpen])
+  }, [timesOpen, region])
 
   function showCountry(origin: string, code: string) {
     setSelectedTripId(null)
@@ -193,7 +210,7 @@ export function MapApp() {
       const response = await fetch("/api/plan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ originId: origin, destinationId: destination, date: day }),
+        body: JSON.stringify({ originId: origin, destinationId: destination, date: day, region }),
       })
       const body = (await response.json()) as { trips?: PlanTrip[]; nextDate?: string | null; error?: string }
       if (id !== request.current) return
@@ -235,7 +252,7 @@ export function MapApp() {
     const controller = new AbortController()
     setTimesStatus("loading")
     setOpenDeparture(null)
-    fetch(`/api/timetable?id=${encodeURIComponent(selectedRouteId)}&date=${serviceDate}`, { signal: controller.signal })
+    fetch(`/api/timetable?id=${encodeURIComponent(selectedRouteId)}&date=${serviceDate}&region=${region}`, { signal: controller.signal })
       .then(async (response) => {
         const body = (await response.json()) as RouteTimetable & { error?: string }
         if (controller.signal.aborted) return
@@ -252,7 +269,7 @@ export function MapApp() {
         if (!controller.signal.aborted) setTimesStatus("failed")
       })
     return () => controller.abort()
-  }, [timesOpen, selectedRouteId, serviceDate])
+  }, [timesOpen, selectedRouteId, serviceDate, region])
 
   const tracks = useMemo(() => {
     if (!index || !clockOn) return []
@@ -261,7 +278,7 @@ export function MapApp() {
       const from = index.cities.get(leg.fromCityId)
       const to = index.cities.get(leg.toCityId)
       if (!route || !from || !to || leg.arrMin <= leg.depMin) return []
-      return [{ mode: leg.mode, dep: leg.depMin, arr: leg.arrMin, coords: sliceShape(route.shape, from, to) }]
+      return [{ mode: leg.mode, agency: route.agency, dep: leg.depMin, arr: leg.arrMin, coords: sliceShape(route.shape, from, to) }]
     })
   }, [index, legs, clockOn])
   const coaches = useMemo(() => {
@@ -272,7 +289,7 @@ export function MapApp() {
       if (progress < 0) progress = (clockMin + 1440 - track.dep) / span
       if (progress < 0 || progress > 1) return []
       const point = pointAlong(track.coords, progress)
-      return point ? [{ lon: point[0], lat: point[1], mode: track.mode }] : []
+      return point ? [{ lon: point[0], lat: point[1], mode: track.mode, agency: track.agency }] : []
     })
   }, [clockOn, clockMin, tracks])
 
@@ -288,7 +305,7 @@ export function MapApp() {
     if (!clockOn || clockMin == null || !serviceDate) return
     const minute = Math.floor(clockMin / 15) * 15
     const controller = new AbortController()
-    fetch(`/api/running?date=${serviceDate}&minute=${minute}`, { signal: controller.signal })
+    fetch(`/api/running?date=${serviceDate}&minute=${minute}&region=${region}`, { signal: controller.signal })
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error("failed"))))
       .then((body: { coaches?: RunningLeg[] }) => {
         if (!controller.signal.aborted) setLegs(body.coaches ?? [])
@@ -298,7 +315,34 @@ export function MapApp() {
         if (!controller.signal.aborted) setLegs([])
       })
     return () => controller.abort()
-  }, [clockOn, clockMin == null ? null : Math.floor(clockMin / 15), serviceDate])
+  }, [clockOn, clockMin == null ? null : Math.floor(clockMin / 15), serviceDate, region])
+
+  function chooseRegion(next: Region) {
+    if (next === region) return
+    request.current += 1
+    setRegion(next)
+    setFrame((current) => current + 1)
+    setNetwork(null)
+    setLoadError(false)
+    setVehicle("all")
+    setPaletteOpen(false)
+    setFocusCityId(null)
+    setSelectedRouteId(null)
+    setSelectedStopId(null)
+    setOriginId(null)
+    setDestinationId(null)
+    setCountryCode(null)
+    setTrips(null)
+    setNextDate(null)
+    setSelectedTripId(null)
+    setPlanStatus("idle")
+    setTimesOpen(false)
+    setOpenDeparture(null)
+    setHoverRouteId(null)
+    setClockOn(false)
+    setClockMin(null)
+    setLegs([])
+  }
 
   function toggleClock() {
     if (clockOn) {
@@ -317,7 +361,7 @@ export function MapApp() {
   const connections = useMemo(() => {
     if (!index || !originId || !destinationId || originId === destinationId) return []
     if (planStatus !== "ready" || (trips && trips.length > 0)) return []
-    return connectingHubs(index, originId, destinationId, vehicle === "all" ? undefined : vehicle)
+    return connectingHubs(index, originId, destinationId, vehicle)
   }, [index, originId, destinationId, planStatus, trips, vehicle])
 
   const blind = selectedTrip
@@ -344,9 +388,9 @@ export function MapApp() {
           {blind ? <DestinationBlind text={blind.text} time={blind.time} /> : null}
           {selectedRoute ? (
             <p className="font-mono text-[11px] text-[#1a2420]">
-              {selectedRoute.weekdayTrips > 0 ? (
+                  {selectedRoute.weekdayTrips > 0 ? (
                 <>
-                  {selectedRoute.weekdayTrips}/day · {modeLabel(selectedRoute.mode)}
+                  {selectedRoute.weekdayTrips}/day · {selectedRoute.agency === "greyhound" ? "Greyhound" : selectedRoute.agency === "flix" ? "FlixBus" : modeLabel(selectedRoute.mode)}
                   {selectedRoute.lastMin != null && selectedRoute.firstMin != null ? ` · ${formatClock(selectedRoute.firstMin)}–${formatClock(selectedRoute.lastMin)}` : ""}
                 </>
               ) : (
@@ -356,7 +400,7 @@ export function MapApp() {
               <button
                 type="button"
                 className="uppercase underline"
-                style={{ color: timesOpen ? (selectedRoute.mode === "train" ? "#8C3A12" : "#1F6B3A") : undefined }}
+                style={{ color: timesOpen ? restingColor(selectedRoute) : undefined }}
                 onClick={() => setTimesOpen((open) => !open)}
               >
                 Times
@@ -382,7 +426,7 @@ export function MapApp() {
               {timesStatus === "ready" && timetable
                 ? timetable.trips.map((departure) => {
                     const open = openDeparture === departure.id
-                    const ink = selectedRoute.mode === "train" ? "#8C3A12" : "#1F6B3A"
+                    const ink = restingColor(selectedRoute)
                     return (
                       <div key={departure.id}>
                         <button
@@ -436,7 +480,7 @@ export function MapApp() {
                     <span style={{ color }}>{destination.name}</span>
                     <span className="text-[#5c675f]"> · {destination.routeName}</span>
                     {destination.weekdayTrips > 0 ? (
-                      <span style={{ color: destination.mode === "train" ? "#8C3A12" : "#1F6B3A" }}> · {destination.weekdayTrips}/day</span>
+                      <span style={{ color: restingColor(index?.routes.get(destination.routeId) ?? { mode: destination.mode }) }}> · {destination.weekdayTrips}/day</span>
                     ) : null}
                   </button>
                 )
@@ -484,10 +528,10 @@ export function MapApp() {
                       className="mr-1.5 inline-block size-1.5 rounded-full align-middle"
                       style={{ background: color, boxShadow: picked ? "0 0 0 2px #E6FF55" : "0 0 0 1px #f7f8f6" }}
                     />
-                    <span style={{ color }}>{route.name}</span>
+                    <span className="line-clamp-2" style={{ color }}>{route.name}</span>
                     <span className="text-[#5c675f]"> · {pairRole(route, originCity.name, route.place ?? destinationCity?.name ?? country?.name ?? "")}</span>
                     {route.weekdayTrips > 0 ? (
-                      <span style={{ color: route.mode === "train" ? "#8C3A12" : "#1F6B3A" }}> · {route.weekdayTrips}/day</span>
+                      <span style={{ color: restingColor(route) }}> · {route.weekdayTrips}/day</span>
                     ) : null}
                     <span className="block text-[#1a2420]">{via || "No stop in between"}{route.between.length > 8 ? " · …" : ""}</span>
                   </button>
@@ -532,13 +576,14 @@ export function MapApp() {
               {trips.map((trip) => {
                 const last = trip.legs[trip.legs.length - 1]
                 const selected = trip.id === selectedTripId
+                const ink = restingColor(index?.routes.get(trip.legs[0].routeId) ?? { mode: trip.legs[0].mode })
                 return (
                   <button
                     key={trip.id}
                     type="button"
                     onClick={() => setSelectedTripId(trip.id)}
                     className="py-1 text-left font-mono text-[11px]"
-                    style={{ color: selected ? (trip.legs[0].mode === "train" ? "#8C3A12" : "#1F6B3A") : "#5c675f" }}
+                    style={{ color: selected ? ink : "#5c675f" }}
                   >
                     {trip.kind === "direct" ? (
                       <>
@@ -549,7 +594,8 @@ export function MapApp() {
                       <span className="block">
                         {trip.legs.map((leg, index) => (
                           <span key={`${leg.routeId}-${leg.depMin}`} className="block">
-                            {formatClock(leg.depMin)} {leg.from} — {leg.to} {formatClock(leg.arrMin)} · {leg.routeName}
+                            {formatClock(leg.depMin)} {leg.from} — {leg.to} {formatClock(leg.arrMin)} ·{" "}
+                            <span className="line-clamp-1">{leg.routeName}</span>
                             {index === 0 && trip.waitMin != null ? ` · ${formatDuration(trip.waitMin)} in ${trip.via}` : ""}
                           </span>
                         ))}
@@ -565,6 +611,8 @@ export function MapApp() {
       <div className="relative min-h-0 min-w-0 flex-1">
       <NetworkMap
         network={network}
+        region={region}
+        frame={frame}
         vehicle={vehicle}
         country={null}
         focusCityId={planning ? null : focusCityId}
@@ -593,25 +641,46 @@ export function MapApp() {
       />
 
       <div className="pointer-events-none absolute inset-0 z-10">
-        <div className="pointer-events-auto absolute top-3 left-3 flex items-center gap-4 font-mono text-[11px] tracking-wide text-[#1a2420]">
+        <div className="pointer-events-auto absolute top-3 right-3 left-3 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] tracking-wide text-[#1a2420]">
           <button type="button" onClick={() => setPaletteOpen(true)} className="uppercase">
             Search ⌘K
           </button>
+          <span className="text-[#5c675f]">
+            <button type="button" className={region === "eu" ? "text-[#1a2420] underline" : undefined} onClick={() => chooseRegion("eu")}>
+              Europe
+            </button>
+            {" · "}
+            <button type="button" className={region === "us" ? "text-[#1a2420] underline" : undefined} onClick={() => chooseRegion("us")}>
+              North America
+            </button>
+          </span>
           <button type="button" onClick={() => setPaletteOpen(true)} className="uppercase">
             Plan
           </button>
           <button type="button" onClick={toggleClock} className="uppercase">
             {clockOn && clockMin != null ? `Pause ${formatClock(clockMin)}` : "Run"}
           </button>
-          <span className="text-[#5c675f]">
-            <button type="button" className={vehicle === "bus" ? "text-[#1F6B3A]" : undefined} onClick={() => setVehicle((current) => (current === "bus" ? "all" : "bus"))}>
-              Bus B
-            </button>
-            {" · "}
-            <button type="button" className={vehicle === "train" ? "text-[#8C3A12]" : undefined} onClick={() => setVehicle((current) => (current === "train" ? "all" : "train"))}>
-              Train T
-            </button>
-          </span>
+          {region === "us" ? (
+            <span className="text-[#5c675f]">
+              <button type="button" className={vehicle === "flix" ? "text-[#1F6B3A]" : undefined} onClick={() => setVehicle((current) => (current === "flix" ? "all" : "flix"))}>
+                Flix F
+              </button>
+              {" · "}
+              <button type="button" className={vehicle === "greyhound" ? "text-[#1B4F8A]" : undefined} onClick={() => setVehicle((current) => (current === "greyhound" ? "all" : "greyhound"))}>
+                Greyhound G
+              </button>
+            </span>
+          ) : (
+            <span className="text-[#5c675f]">
+              <button type="button" className={vehicle === "bus" ? "text-[#1F6B3A]" : undefined} onClick={() => setVehicle((current) => (current === "bus" ? "all" : "bus"))}>
+                Bus B
+              </button>
+              {" · "}
+              <button type="button" className={vehicle === "train" ? "text-[#8C3A12]" : undefined} onClick={() => setVehicle((current) => (current === "train" ? "all" : "train"))}>
+                Train T
+              </button>
+            </span>
+          )}
         </div>
 
         {loadError ? (
@@ -635,7 +704,7 @@ export function MapApp() {
             </TooltipTrigger>
             <TooltipContent>Open Database License</TooltipContent>
           </Tooltip>
-          . Not an official Flix site.{" "}
+          . Not an official Flix or Greyhound site.{" "}
           <Link href="/sources" className="underline">Sources</Link>
           {" · "}
           <Link href="/privacy" className="underline">Privacy</Link>
@@ -650,6 +719,7 @@ export function MapApp() {
         <SearchPalette
           open={paletteOpen}
           network={network}
+          hint={region === "us" ? "City, route, or New York to Chicago" : "City, route, or Berlin to Paris"}
           onOpenChange={setPaletteOpen}
           onCity={(id) => {
             setFocusCityId(id)

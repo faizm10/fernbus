@@ -3,7 +3,7 @@
   "info": {
     "title": "Roadblind",
     "version": "0.1.0",
-    "description": "European FlixBus and FlixTrain timetable. No fares and no live vehicles. Not an official Flix site."
+    "description": "European and North American coach timetable: FlixBus, FlixTrain, and Greyhound. region defaults to eu. No fares and no live vehicles. Not an official Flix or Greyhound site."
   },
   "servers": [{ "url": "https://roadblind.vercel.app" }],
   "paths": {
@@ -11,7 +11,10 @@
       "get": {
         "operationId": "searchPlaces",
         "summary": "Find cities by name",
-        "parameters": [{ "name": "q", "in": "query", "required": true, "schema": { "type": "string" } }],
+        "parameters": [
+          { "name": "q", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "region", "in": "query", "schema": { "type": "string", "enum": ["eu", "us"], "default": "eu" }, "description": "Europe or North America. Defaults to eu." }
+        ],
         "responses": { "200": { "description": "Cities" } }
       }
     },
@@ -21,7 +24,8 @@
         "summary": "Find routes by name, or the most frequent weekday routes when q is omitted",
         "parameters": [
           { "name": "q", "in": "query", "schema": { "type": "string" } },
-          { "name": "mode", "in": "query", "schema": { "type": "string", "enum": ["bus", "train"] } }
+          { "name": "mode", "in": "query", "schema": { "type": "string", "enum": ["bus", "train"] } },
+          { "name": "region", "in": "query", "schema": { "type": "string", "enum": ["eu", "us"], "default": "eu" }, "description": "Europe or North America. Defaults to eu." }
         ],
         "responses": { "200": { "description": "Routes" } }
       }
@@ -30,7 +34,10 @@
       "get": {
         "operationId": "routeDetail",
         "summary": "Stops and weekday trips for one route",
-        "parameters": [{ "name": "id", "in": "query", "required": true, "schema": { "type": "string" } }],
+        "parameters": [
+          { "name": "id", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "region", "in": "query", "schema": { "type": "string", "enum": ["eu", "us"], "default": "eu" }, "description": "Europe or North America. Defaults to eu." }
+        ],
         "responses": { "200": { "description": "Route" } }
       }
     },
@@ -38,7 +45,10 @@
       "get": {
         "operationId": "destinationsFrom",
         "summary": "Cities served with this city, most frequent first",
-        "parameters": [{ "name": "city", "in": "query", "required": true, "schema": { "type": "string" } }],
+        "parameters": [
+          { "name": "city", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "region", "in": "query", "schema": { "type": "string", "enum": ["eu", "us"], "default": "eu" }, "description": "Europe or North America. Defaults to eu." }
+        ],
         "responses": { "200": { "description": "Destinations" } }
       }
     },
@@ -46,6 +56,9 @@
       "post": {
         "operationId": "planTrip",
         "summary": "Direct trips, then one change of 20 minutes to 18 hours. The second coach can leave the next day.",
+        "parameters": [
+          { "name": "region", "in": "query", "schema": { "type": "string", "enum": ["eu", "us"], "default": "eu" }, "description": "Used when the body omits region. Defaults to eu." }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -56,7 +69,8 @@
                 "properties": {
                   "originId": { "type": "string" },
                   "destinationId": { "type": "string" },
-                  "date": { "type": "string", "description": "YYYY-MM-DD" }
+                  "date": { "type": "string", "description": "YYYY-MM-DD" },
+                  "region": { "type": "string", "enum": ["eu", "us"], "default": "eu", "description": "Europe or North America." }
                 }
               }
             }
@@ -71,7 +85,8 @@
         "summary": "Departures of one route on a date, with the clock at each city. No fares.",
         "parameters": [
           { "name": "id", "in": "query", "required": true, "schema": { "type": "string" } },
-          { "name": "date", "in": "query", "required": true, "schema": { "type": "string" } }
+          { "name": "date", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "region", "in": "query", "schema": { "type": "string", "enum": ["eu", "us"], "default": "eu" }, "description": "Europe or North America. Defaults to eu." }
         ],
         "responses": { "200": { "description": "Departures" } }
       }
@@ -82,7 +97,8 @@
         "summary": "Coaches the timetable places on the road at a clock minute. Not a live vehicle.",
         "parameters": [
           { "name": "date", "in": "query", "required": true, "schema": { "type": "string" } },
-          { "name": "minute", "in": "query", "required": true, "schema": { "type": "integer" } }
+          { "name": "minute", "in": "query", "required": true, "schema": { "type": "integer" } },
+          { "name": "region", "in": "query", "schema": { "type": "string", "enum": ["eu", "us"], "default": "eu" }, "description": "Europe or North America. Defaults to eu." }
         ],
         "responses": { "200": { "description": "Scheduled coaches" } }
       }

@@ -9,12 +9,39 @@ import { DatabaseSync } from "node:sqlite"
 import { feature, iso1A2Code } from "@rapideditor/country-coder"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+const regionArg = process.argv[2]
+if (regionArg && regionArg !== "eu" && regionArg !== "us") {
+  console.error("Usage: node scripts/build-network.mjs [eu|us]")
+  process.exit(1)
+}
+const region = regionArg === "us" ? "us" : "eu"
+const REGIONS = {
+  eu: {
+    zip: "gtfs_generic_eu.zip",
+    extract: "gtfs",
+    url: "https://gtfs.gis.flix.tech/gtfs_generic_eu.zip",
+    db: path.join(ROOT, "data", "planner.sqlite"),
+    buildDb: path.join(ROOT, "data", "planner.build.sqlite"),
+    out: path.join(ROOT, "public", "data", "network.json"),
+    cache: path.join(ROOT, "data", "route-cache.json"),
+  },
+  us: {
+    zip: "gtfs_generic_us.zip",
+    extract: "gtfs-us",
+    url: "https://gtfs.gis.flix.tech/gtfs_generic_us.zip",
+    db: path.join(ROOT, "data", "us", "planner.sqlite"),
+    buildDb: path.join(ROOT, "data", "us", "planner.build.sqlite"),
+    out: path.join(ROOT, "public", "data", "us", "network.json"),
+    cache: path.join(ROOT, "data", "us", "route-cache.json"),
+  },
+}
+const REGION = REGIONS[region]
 const RAW = path.join(ROOT, "data", "raw")
-const ZIP = path.join(RAW, "gtfs_generic_eu.zip")
-const EXTRACT = path.join(RAW, "gtfs")
-const DB_PATH = path.join(ROOT, "data", "planner.sqlite")
-const OUT = path.join(ROOT, "public", "data", "network.json")
-const FEED_URL = "https://gtfs.gis.flix.tech/gtfs_generic_eu.zip"
+const ZIP = path.join(RAW, REGION.zip)
+const EXTRACT = path.join(RAW, REGION.extract)
+const DB_PATH = REGION.db
+const OUT = REGION.out
+const FEED_URL = REGION.url
 
 const ARTICLE = new Set(["a", "le", "la", "les", "los", "las", "el", "de", "du", "des", "da", "do", "dos", "das", "d"])
 const ADJECTIVE = new Set(["bad", "saint", "sankt", "san", "sint", "den", "st", "sainte", "santa", "sao", "the", "new", "ceske", "ceska", "vila", "villa", "novo", "nova", "nowy", "nowa", "novi", "nove", "val", "valle", "ober", "unter", "porto", "gornja", "gornji", "donja", "donji", "velika", "veliki", "velke"])
@@ -65,7 +92,16 @@ const SUFFIXES = [
   "midi",
   "est",
   "ouest",
+  "port authority",
+  "greyhound",
+  "transportation center",
+  "transit center",
 ].sort((a, b) => b.length - a.length)
+
+const US_CUT = new Set(["downtown", "midtown", "uptown", "union", "intermodal", "university", "airport", "intl", "int", "international", "regional", "bus", "greyhound", "flixbus", "amtrak", "transit", "garage", "plaza", "depot", "concourse", "arrivals", "terminal", "station", "stop", "center", "centre", "mall", "campus", "northbound", "southbound", "eastbound", "westbound", "metro", "metrolink", "ctr", "trans", "transfer", "hub", "lot", "ride", "facility", "welcome", "travel", "truck", "hall", "inn", "hotel", "casino", "building", "market", "sky", "harbor", "harbour", "pearson", "multimodal", "eastside", "golden", "centro", "tacoma", "visitors", "state", "transportation", "parking", "museum", "railroad", "old", "mass"])
+const US_THIRD = new Set(["city", "beach", "falls", "springs", "rapids", "island", "rock", "junction", "marie", "prairie", "grace", "prussia", "alene", "moines", "lucie", "augustine", "christi", "tahoe", "worth", "bend", "haven", "view", "park", "pass", "fe", "cruz", "rouge", "arbor", "plains", "bay", "hill", "point"])
+const US_STATE = new Set(["AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA", "HI", "ID", "IL", "IN", "IA", "KS", "KY", "LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH", "NJ", "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY", "DC", "AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "QC", "SK", "YT"])
+const US_LINK = new Set(["of", "de", "du", "d", "la", "le", "da", "do", "di", "st", "ste", "saint", "del"])
 
 const CANON = {
   munich: "munchen",
@@ -206,6 +242,7 @@ function germanFold(value) {
 
 function slug(value) {
   const base = fold(value).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
+  if (region === "us") return base
   return CANON[base] || base
 }
 
@@ -254,6 +291,73 @@ function norm(row) {
   return out
 }
 
+function namedPlace(display, stemSlug) {
+  return { display, slug: stemSlug, cleaned: display }
+}
+
+function usToken(value) {
+  return fold(value).replace(/\./g, "")
+}
+
+function usCityTokens(tokens) {
+  const words = tokens.filter((word) => /[a-z0-9]/i.test(word))
+  if (!words.length) return tokens.slice(0, 1)
+  const lead = usToken(words[0])
+  if ((lead === "downtown" || lead === "midtown" || lead === "uptown") && words.length > 1) words.shift()
+  if (lead === "city" && usToken(words[1] || "") === "of") words.splice(0, 2)
+  const cut = words.findIndex((word, index) => {
+    if (index === 0) return false
+    const token = usToken(word)
+    if (token === "station" && index === 1 && usToken(words[0]) === "college") return false
+    return US_CUT.has(token) || /\d/.test(word)
+  })
+  const kept = cut > 0 ? words.slice(0, cut) : words.slice()
+  const compassAt = kept.findIndex((word, index) => index > 0 && COMPASS.has(usToken(word)))
+  if (compassAt > 0) kept.splice(compassAt)
+  const last = kept[kept.length - 1]
+  if (kept.length > 1 && /^[A-Z]{2}$/.test(last) && US_STATE.has(last)) kept.pop()
+  const head = usToken(kept[0] || "")
+  if ((head === "queens" || head === "brooklyn" || head === "bronx") && kept.length > 1) return [kept[0]]
+  if (kept.length >= 3) {
+    const first = usToken(kept[0])
+    const second = usToken(kept[1])
+    const third = usToken(kept[2])
+    const saintly = first === "san" || first === "santa" || first === "santo" || first === "saint"
+    if (US_LINK.has(second) || ARTICLE.has(second) || US_THIRD.has(third) || saintly) {
+      let end = 3
+      while (end < kept.length && end < 6) {
+        const prev = usToken(kept[end - 1])
+        if (US_LINK.has(prev) || ARTICLE.has(prev)) end += 1
+        else break
+      }
+      return kept.slice(0, end)
+    }
+    return kept.slice(0, 2)
+  }
+  return kept
+}
+
+function usStem(base) {
+  const flat = fold(base).replace(/[.]/g, "").replace(/\s+/g, " ")
+  if (/^(nyc|new york)\b/.test(flat)) return namedPlace("New York", "new-york")
+  if (flat === "la" || flat.startsWith("los angeles")) return namedPlace("Los Angeles", "los-angeles")
+  if (flat === "sf" || flat.startsWith("san francisco")) return namedPlace("San Francisco", "san-francisco")
+  if (flat === "dc" || flat.startsWith("washington dc")) return namedPlace("Washington", "washington")
+  if (flat.startsWith("phoenix glendale")) return namedPlace("Glendale", "glendale")
+  if (flat.startsWith("boston manchester")) return namedPlace("Manchester", "manchester")
+  const tokens = base.split(/\s+/).filter(Boolean)
+  if (!tokens.length) return namedPlace(base, slug(base))
+  const display = usCityTokens(tokens).join(" ")
+  const stemSlug = slug(display)
+  if (stemSlug === "nyc" || stemSlug === "new-york-city") return namedPlace("New York", "new-york")
+  if (stemSlug === "la" || stemSlug === "l-a") return namedPlace("Los Angeles", "los-angeles")
+  if (stemSlug === "sf" || stemSlug === "s-f") return namedPlace("San Francisco", "san-francisco")
+  if (stemSlug === "dc" || stemSlug === "d-c" || stemSlug === "washington-dc" || stemSlug === "washington-d-c") {
+    return namedPlace("Washington", "washington")
+  }
+  return namedPlace(display, stemSlug || slug(base))
+}
+
 function cityStem(name) {
   const raw = name.trim()
   if (/frankfurt/i.test(raw) && /oder/i.test(raw)) {
@@ -270,6 +374,10 @@ function cityStem(name) {
   }
 
   let base = raw.replace(/\([^)]*\)/g, " ").replace(/[,/|].*$/, " ").replace(/\s+/g, " ").trim()
+  if (region === "us") {
+    base = base.replace(/\bFt\.?\b/g, "Fort").replace(/\bpark\s*(&|and)\s*ride\b/ig, " ").replace(/\s+/g, " ").trim()
+    if (fold(base) === "college station") return namedPlace("College Station", "college-station")
+  }
   const hyphen = base.match(/^([A-Za-zÀ-ÿ'’]+)-([A-Za-zÀ-ÿ'’]+)$/)
   if (hyphen && HYPHEN_TAIL.has(fold(hyphen[2]))) base = hyphen[1]
 
@@ -279,11 +387,14 @@ function cityStem(name) {
     const hit = SUFFIXES.find((suffix) => lower.endsWith(` ${suffix}`) || lower === suffix)
     if (!hit) break
     const next = base.slice(0, base.length - hit.length).trim()
+    if (region === "us" && hit === "station" && fold(next) === "college") break
     const nextLower = fold(next)
     if (!next || next.length < 3 || COMPASS.has(nextLower)) break
     base = next
     lower = nextLower
   }
+
+  if (region === "us") return usStem(base)
 
   const tokens = base.split(/\s+/).filter(Boolean)
   if (!tokens.length) return { display: raw, slug: slug(raw), cleaned: raw }
@@ -570,7 +681,16 @@ async function download() {
   return dir
 }
 
-function modeOf(routeType, label) {
+function agencyKey(name) {
+  const folded = fold(name)
+  if (folded.includes("greyhound")) return "greyhound"
+  if (folded.includes("flix")) return "flix"
+  return ""
+}
+
+function modeOf(routeType, label, agency = "") {
+  if (agency === "greyhound") return "bus"
+  if (region === "us" && agency === "flix") return "bus"
   const type = Number(routeType)
   if (type === 2 || (type >= 100 && type < 200)) return "train"
   if (/train|rail/i.test(label) && type !== 3) return "train"
@@ -595,6 +715,7 @@ function median(values) {
 }
 
 async function main() {
+  console.log("region", region)
   const dir = await download()
   const file = (name) => {
     const found = resolveFile(dir, name)
@@ -615,15 +736,29 @@ async function main() {
   const routes = new Map()
   for await (const row of streamRows(file("routes.txt"))) {
     const rec = norm(row)
-    const agency = agencies.get(rec.agency_id || "") || ""
+    const agencyName = agencies.get(rec.agency_id || "") || ""
+    const agency = agencyKey(`${rec.agency_id || ""} ${agencyName}`)
     const name = (rec.route_long_name || rec.route_short_name || rec.route_id).replace(/\s+/g, " ")
     routes.set(rec.route_id, {
       id: rec.route_id,
       name,
-      mode: modeOf(rec.route_type, `${agency} ${name}`),
+      mode: modeOf(rec.route_type, `${agencyName} ${name}`, agency),
+      agency,
     })
   }
   console.log("routes", routes.size)
+  if (region === "us") {
+    const tally = { flix: 0, greyhound: 0, other: 0 }
+    for (const route of routes.values()) {
+      if (route.agency === "flix" || route.agency === "greyhound") tally[route.agency] += 1
+      else {
+        tally.other += 1
+        console.warn("unknown agency", route.id, route.agency)
+      }
+      if (route.agency === "greyhound" && route.mode !== "bus") console.warn("greyhound marked", route.mode, route.id)
+    }
+    console.log("agencies", tally)
+  }
 
   const countryNames = new Map()
   const stops = new Map()
@@ -680,8 +815,23 @@ async function main() {
         lon += stop.lon
         stopCity.set(stop.id, id)
       }
-      const display = placeLabel(piece, [...names.entries()].sort((a, b) => b[1] - a[1]))
+      const display = region === "us"
+        ? usPlaceLabel(piece)
+        : placeLabel(piece, [...names.entries()].sort((a, b) => b[1] - a[1]))
       const alias = new Set(ALIASES[stemSlug] || [])
+      if (region === "us") {
+        const extras = {
+          "new-york": ["nyc", "new york city"],
+          "los-angeles": ["la"],
+          "san-francisco": ["sf"],
+          washington: ["dc", "washington dc"],
+        }[stemSlug] || []
+        const nearDc = km(lat / piece.length, lon / piece.length, 38.9072, -77.0369) < 40
+        for (const extra of extras) {
+          if (stemSlug === "washington" && !nearDc) continue
+          alias.add(extra)
+        }
+      }
       alias.add(fold(display))
       alias.add(germanFold(display))
       const hyphen = display.split("-")[0]
@@ -832,7 +982,8 @@ async function main() {
     if (trip.shapeId) shapeToRoute.set(trip.shapeId, trip.routeId)
   }
 
-  const buildDb = path.join(ROOT, "data", "planner.build.sqlite")
+  const buildDb = REGION.buildDb
+  mkdirSync(path.dirname(buildDb), { recursive: true })
   rmSync(buildDb, { force: true })
   const db = new DatabaseSync(buildDb)
   db.exec("PRAGMA journal_mode = OFF")
@@ -1056,7 +1207,8 @@ async function main() {
     console.error("Mapbox token missing. Set NEXT_PUBLIC_MAPBOX_TOKEN in .env.local.")
     process.exit(1)
   }
-  const cacheFile = path.join(ROOT, "data", "route-cache.json")
+  const cacheFile = REGION.cache
+  mkdirSync(path.dirname(cacheFile), { recursive: true })
   const routeCache = existsSync(cacheFile) ? JSON.parse(readFileSync(cacheFile, "utf8")) : {}
   let gaps = 0
   let fetched = 0
@@ -1148,6 +1300,7 @@ async function main() {
       id: route.id,
       name: route.name,
       mode: route.mode,
+      ...(region === "us" ? { agency: route.agency } : {}),
       cc: countries.join(","),
       cities: cityIds,
       stops: stopIds,
@@ -1196,6 +1349,12 @@ async function main() {
 }
 
 const FACILITY_WORDS = new Set(["airport", "terminal", "station", "central", "bus", "flixbus", "flixtrain", "coach", "motorway", "eastbound", "westbound", "northbound", "southbound", "viale", "anello", "street", "plaza", "piazza", "avenue", "tollgate", "waypoint", "stand"])
+
+function usPlaceLabel(piece) {
+  const counts = new Map()
+  for (const stop of piece) counts.set(stop.stem.display, (counts.get(stop.stem.display) || 0) + 1)
+  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0]
+}
 
 function placeLabel(piece, ranked) {
   const base = sharedPlaceName(ranked)

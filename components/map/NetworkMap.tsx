@@ -9,15 +9,28 @@ import mapboxgl, {
   type MapMouseEvent,
   type Marker,
 } from "mapbox-gl"
-import type { MapOverlay, Mode, Network, VehicleFilter } from "@/lib/types"
+import { unionBounds } from "@/lib/geo"
+import { FLIX_INK, GREYHOUND_INK, TRAIN_INK } from "@/lib/route-colors"
+import type { Agency, MapOverlay, Mode, Network, Region, VehicleFilter } from "@/lib/types"
 
 mapboxgl.workerUrl = "/mapbox-gl-csp-worker.js"
 mapboxgl.accessToken = process.env.NEXT_PUBLIC_MAPBOX_TOKEN ?? ""
 
 const EMPTY = { type: "FeatureCollection" as const, features: [] }
 
+const RESTING_COLOR: ExpressionSpecification = [
+  "case",
+  ["==", ["get", "mode"], "train"],
+  TRAIN_INK,
+  ["==", ["get", "agency"], "greyhound"],
+  GREYHOUND_INK,
+  FLIX_INK,
+]
+
 type Props = {
   network: Network | null
+  region: Region
+  frame: number
   vehicle: VehicleFilter
   country: string | null
   focusCityId: string | null
@@ -27,7 +40,7 @@ type Props = {
   sheetOpen: boolean
   overlay: MapOverlay | null
   focusBounds: [number, number, number, number] | null
-  coaches: { lon: number; lat: number; mode: Mode }[]
+  coaches: { lon: number; lat: number; mode: Mode; agency?: Agency }[]
   focusColors: { id: string; color: string }[]
   hoverRouteId: string | null
   onSelectRoute: (id: string) => void
@@ -36,6 +49,8 @@ type Props = {
 
 export function NetworkMap({
   network,
+  region,
+  frame,
   vehicle,
   country,
   focusCityId,
@@ -58,6 +73,7 @@ export function NetworkMap({
   const [hover, setHover] = useState<{ name: string; x: number; y: number } | null>(null)
   const onRoute = useRef(onSelectRoute)
   const onStop = useRef(onSelectStop)
+  const framed = useRef("")
   onRoute.current = onSelectRoute
   onStop.current = onSelectStop
 
@@ -97,7 +113,7 @@ export function NetworkMap({
         source: "routes",
         layout: { "line-cap": "round", "line-join": "round" },
         paint: {
-          "line-color": ["match", ["get", "mode"], "train", "#8C3A12", "#1F6B3A"],
+          "line-color": RESTING_COLOR,
           "line-width": ["interpolate", ["linear"], ["zoom"], 3, 0.6, 6, 1.1, 10, 1.8],
           "line-opacity": 0.38,
         },
@@ -118,7 +134,7 @@ export function NetworkMap({
         source: "legs",
         layout: { "line-cap": "round", "line-join": "round" },
         paint: {
-          "line-color": ["match", ["get", "mode"], "train", "#8C3A12", "#1F6B3A"],
+          "line-color": RESTING_COLOR,
           "line-width": ["interpolate", ["linear"], ["zoom"], 3, 1.5, 8, 2.6],
         },
       })
@@ -128,7 +144,7 @@ export function NetworkMap({
         source: "coaches",
         paint: {
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 1.6, 8, 3.4],
-          "circle-color": ["match", ["get", "mode"], "train", "#8C3A12", "#1F6B3A"],
+          "circle-color": RESTING_COLOR,
           "circle-stroke-width": 1,
           "circle-stroke-color": "#F7F8F6",
         },
@@ -186,8 +202,12 @@ export function NetworkMap({
 
   useEffect(() => {
     const map = mapRef.current
-    if (!ready || !map || !network) return
+    if (!ready || !map) return
     const source = map.getSource("routes") as GeoJSONSource | undefined
+    if (!network) {
+      source?.setData(EMPTY)
+      return
+    }
     source?.setData({
       type: "FeatureCollection",
       features: network.routes.map((route) => ({
@@ -197,6 +217,7 @@ export function NetworkMap({
           id: route.id,
           name: route.name,
           mode: route.mode,
+          agency: route.agency ?? "",
           cc: `,${route.cc},`,
           cities: `,${route.cities.join(",")},`,
         },
@@ -209,7 +230,8 @@ export function NetworkMap({
     const map = mapRef.current
     if (!ready || !map) return
     const parts: FilterSpecification[] = []
-    if (!dimNetwork && vehicle !== "all") parts.push(["==", ["get", "mode"], vehicle])
+    if (!dimNetwork && (vehicle === "bus" || vehicle === "train")) parts.push(["==", ["get", "mode"], vehicle])
+    if (!dimNetwork && (vehicle === "flix" || vehicle === "greyhound")) parts.push(["==", ["get", "agency"], vehicle])
     if (!dimNetwork && country) parts.push([">=", ["index-of", `,${country},`, ["get", "cc"]], 0])
     if (!dimNetwork && focusCityId) parts.push([">=", ["index-of", `,${focusCityId},`, ["get", "cities"]], 0])
     const lineFilter: FilterSpecification | null = parts.length ? (["all", ...parts] as FilterSpecification) : null
@@ -220,7 +242,7 @@ export function NetworkMap({
     const colors = !picked && !dimNetwork ? focusColors : []
     const casing = ["all", ["==", ["get", "id"], marked], ...(lineFilter ? [lineFilter] : [])] as FilterSpecification
     map.setFilter("routes-casing", casing)
-    const fallback = ["match", ["get", "mode"], "train", "#8C3A12", "#1F6B3A"]
+    const fallback = RESTING_COLOR
     const pairs = colors.flatMap((item) => [item.id, item.color])
     map.setPaintProperty("routes-line", "line-color", (pairs.length ? ["match", ["get", "id"], ...pairs, fallback] : fallback) as ExpressionSpecification)
     const colored = colors.length ? ["in", ["get", "id"], ["literal", colors.map((item) => item.id)]] : null
@@ -252,7 +274,12 @@ export function NetworkMap({
 
   useEffect(() => {
     const map = mapRef.current
-    if (!ready || !map || !network) return
+    if (!ready || !map) return
+    const source = map.getSource("stops") as GeoJSONSource | undefined
+    if (!network) {
+      source?.setData(EMPTY)
+      return
+    }
     const route = selectedRouteId ? network.routes.find((item) => item.id === selectedRouteId) : null
     const cityStops = focusCityId ? network.stops.filter((stop) => stop.cityId === focusCityId) : []
     const points = route
@@ -263,7 +290,6 @@ export function NetworkMap({
       : !dimNetwork
         ? cityStops
         : []
-    const source = map.getSource("stops") as GeoJSONSource | undefined
     source?.setData({
       type: "FeatureCollection",
       features: points.map((stop) => ({
@@ -285,7 +311,7 @@ export function NetworkMap({
       type: "FeatureCollection",
       features: (overlay?.lines ?? []).map((line, index) => ({
         type: "Feature" as const,
-        properties: { mode: line.mode, id: String(index), color: line.color ?? "" },
+        properties: { mode: line.mode, agency: line.agency ?? "", id: String(index), color: line.color ?? "" },
         geometry: { type: "LineString" as const, coordinates: line.coords },
       })),
     })
@@ -294,8 +320,8 @@ export function NetworkMap({
       "legs-line",
       "line-color",
       (colored
-        ? ["case", ["!=", ["get", "color"], ""], ["get", "color"], ["match", ["get", "mode"], "train", "#8C3A12", "#1F6B3A"]]
-        : ["match", ["get", "mode"], "train", "#8C3A12", "#1F6B3A"]) as ExpressionSpecification,
+        ? ["case", ["!=", ["get", "color"], ""], ["get", "color"], RESTING_COLOR]
+        : RESTING_COLOR) as ExpressionSpecification,
     )
     viaRef.current?.remove()
     viaRef.current = null
@@ -317,7 +343,7 @@ export function NetworkMap({
       type: "FeatureCollection",
       features: coaches.map((coach, index) => ({
         type: "Feature" as const,
-        properties: { mode: coach.mode, id: String(index) },
+        properties: { mode: coach.mode, agency: coach.agency ?? "", id: String(index) },
         geometry: { type: "Point" as const, coordinates: [coach.lon, coach.lat] },
       })),
     })
@@ -341,6 +367,39 @@ export function NetworkMap({
       },
     )
   }, [ready, focusBounds, sheetOpen])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!ready || !map) return
+    const key = `${frame}:${region}:${network ? network.feed.start : "empty"}`
+    if (framed.current === key) return
+    if (frame === 0 && region === "eu") {
+      framed.current = key
+      return
+    }
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    const duration = reduce ? 0 : 650
+    framed.current = key
+    if (region === "us" && network) {
+      const bounds = unionBounds(network.routes.map((route) => route.bbox))
+      if (bounds) {
+        map.resize()
+        map.fitBounds(
+          [
+            [bounds[0], bounds[1]],
+            [bounds[2], bounds[3]],
+          ],
+          { padding: { top: 72, bottom: 48, left: 36, right: 36 }, duration, maxZoom: 4.2 },
+        )
+        return
+      }
+    }
+    map.easeTo({
+      center: region === "us" ? [-98, 39] : [10.5, 50.2],
+      zoom: region === "us" ? 3.15 : 3.7,
+      duration,
+    })
+  }, [ready, network, region, frame])
 
   return (
     <div className="absolute inset-0">

@@ -1,10 +1,11 @@
 import type { NetworkIndex } from "@/lib/network"
-import type { Mode } from "@/lib/types"
+import type { Agency, Mode } from "@/lib/types"
 
 export type PairRoute = {
   routeId: string
   name: string
   mode: Mode
+  agency?: Agency
   weekdayTrips: number
   /** The city in a country search that this route actually reaches. */
   place?: string
@@ -50,6 +51,7 @@ export function routesJoining(index: NetworkIndex, originId: string, destination
       routeId: route.id,
       name: route.name,
       mode: route.mode,
+      agency: route.agency,
       weekdayTrips: route.weekdayTrips,
       forward: Boolean(forward),
       role: starts && ends ? "termini" : starts ? "start" : ends ? "end" : "calls",
@@ -96,6 +98,7 @@ export function routesToCountry(index: NetworkIndex, originId: string, countryCo
       routeId: route.id,
       name: route.name,
       mode: route.mode,
+      agency: route.agency,
       weekdayTrips: route.weekdayTrips,
       place: index.cities.get(route.cities[countryAt])?.name,
       placeId: route.cities[countryAt],

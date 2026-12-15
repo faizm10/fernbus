@@ -9,6 +9,7 @@ import type { City, Network, RouteRec } from "@/lib/types"
 export function SearchPalette({
   open,
   network,
+  hint = "City, route, or Berlin to Paris",
   onOpenChange,
   onCity,
   onRoute,
@@ -17,6 +18,7 @@ export function SearchPalette({
 }: {
   open: boolean
   network: Network
+  hint?: string
   onOpenChange: (open: boolean) => void
   onCity: (id: string) => void
   onRoute: (id: string) => void
@@ -57,12 +59,12 @@ export function SearchPalette({
         if (!next) setQuery("")
       }}
       title="Search"
-      description="City, route, or Berlin to Paris"
+      description={hint}
       showCloseButton={false}
       className="border border-[#D5DDD6] bg-[#F7F8F6] shadow-none sm:max-w-md"
     >
       <Command shouldFilter={false} className="bg-transparent">
-        <CommandInput placeholder="City, route, or Berlin to Paris" value={query} onValueChange={setQuery} />
+        <CommandInput placeholder={hint} value={query} onValueChange={setQuery} />
         <CommandList>
           {!searching ? <p className="px-3 py-4 text-sm text-muted-foreground">Type a city or a route name.</p> : null}
           {searching && !plan && hits.cities.length === 0 && hits.routes.length === 0 ? (
@@ -127,7 +129,9 @@ export function SearchPalette({
                   }}
                 >
                   <span className="truncate">{route.name}</span>
-                  <span className="ml-auto text-xs text-muted-foreground">{route.mode === "train" ? "Train" : "Bus"}</span>
+                  <span className="ml-auto text-xs text-muted-foreground">
+                    {route.agency === "greyhound" ? "Greyhound" : route.agency === "flix" ? "FlixBus" : route.mode === "train" ? "Train" : "Bus"}
+                  </span>
                 </CommandItem>
               ))}
             </CommandGroup>

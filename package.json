@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "next dev",
     "build:data": "node scripts/build-network.mjs",
+    "build:data:us": "node scripts/build-network.mjs us",
     "mcp": "node mcp/server.mjs",
     "build": "next build",
     "start": "next start",

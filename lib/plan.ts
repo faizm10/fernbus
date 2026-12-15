@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs"
 import path from "node:path"
-import { DatabaseSync, type StatementSync } from "node:sqlite"
-import type { Mode, PlanResult, PlanTrip, RouteTimetable, RunningLeg, TimetableTrip } from "@/lib/types"
+import { DatabaseSync } from "node:sqlite"
+import type { Mode, PlanResult, PlanTrip, Region, RouteTimetable, RunningLeg, TimetableTrip } from "@/lib/types"
 
 type Call = { seq: number; cityId: string; arr: number; dep: number }
 type TripGroup = { id: number; routeId: string; calls: Call[] }
@@ -12,19 +12,30 @@ type Cache = {
   services: Map<string, Uint8Array>
   routes: Map<string, { name: string; mode: Mode }>
   cities: Map<string, string>
-  markActive: StatementSync
+  activeByDay: Map<string, string[]>
+  activeDay: string | null
+  trips: Map<string, TripGroup[]>
+  insertActive: ReturnType<DatabaseSync["prepare"]>
 }
 
-const globalCache = globalThis as typeof globalThis & { __flixPlan?: Cache }
+const globalPlans = globalThis as typeof globalThis & { __flixPlans?: Partial<Record<Region, Cache>> }
+
+function plannerFile(region: Region) {
+  return region === "us"
+    ? path.join(process.cwd(), "data", "us", "planner.sqlite")
+    : path.join(process.cwd(), "data", "planner.sqlite")
+}
 
 function asBytes(value: unknown) {
   if (value instanceof Uint8Array) return value
   throw new Error("missing")
 }
 
-function load(): Cache {
-  if (globalCache.__flixPlan) return globalCache.__flixPlan
-  const file = path.join(process.cwd(), "data", "planner.sqlite")
+function load(region: Region = "eu"): Cache {
+  const plans = (globalPlans.__flixPlans ??= {})
+  const cached = plans[region]
+  if (cached) return cached
+  const file = plannerFile(region)
   if (!existsSync(file)) throw new Error("missing")
   const db = new DatabaseSync(file, { readOnly: true })
   db.exec("PRAGMA temp_store = MEMORY")
@@ -55,9 +66,12 @@ function load(): Cache {
     services,
     routes,
     cities,
-    markActive: db.prepare("INSERT OR IGNORE INTO active_services (service_id) VALUES (?)"),
+    activeByDay: new Map(),
+    activeDay: null,
+    trips: new Map(),
+    insertActive: db.prepare("INSERT OR IGNORE INTO active_services (service_id) VALUES (?)"),
   }
-  globalCache.__flixPlan = cache
+  plans[region] = cache
   return cache
 }
 
@@ -78,22 +92,45 @@ function runs(bits: Uint8Array, index: number) {
 }
 
 function activeServices(cache: Cache, date: string) {
+  const cached = cache.activeByDay.get(date)
+  if (cached) return cached
   const index = dayIndex(date, cache.start)
   const ids: string[] = []
   for (const [id, bits] of cache.services) {
     if (runs(bits, index)) ids.push(id)
   }
+  cache.activeByDay.set(date, ids)
   return ids
 }
 
+const ACTIVE_BATCH = 400
+
 function setActive(cache: Cache, ids: string[]) {
   cache.db.exec("DELETE FROM active_services")
+  if (!ids.length) {
+    cache.activeDay = null
+    return
+  }
   cache.db.exec("BEGIN")
-  for (const id of ids) cache.markActive.run(id)
+  for (let offset = 0; offset < ids.length; offset += ACTIVE_BATCH) {
+    const batch = ids.slice(offset, offset + ACTIVE_BATCH)
+    for (const id of batch) cache.insertActive.run(id)
+  }
   cache.db.exec("COMMIT")
 }
 
-function loadTrips(cache: Cache, cityId: string): TripGroup[] {
+function ensureActive(cache: Cache, date: string) {
+  if (cache.activeDay === date) return
+  setActive(cache, activeServices(cache, date))
+  cache.activeDay = date
+  cache.trips.clear()
+}
+
+function loadTrips(cache: Cache, cityId: string, day: string): TripGroup[] {
+  const key = `${day}\0${cityId}`
+  const hit = cache.trips.get(key)
+  if (hit) return hit
+
   const meta = cache.db.prepare(`
     SELECT DISTINCT t.id AS id, t.route_id AS route_id
     FROM calls c
@@ -102,13 +139,15 @@ function loadTrips(cache: Cache, cityId: string): TripGroup[] {
     WHERE c.city_id = ?
   `).all(cityId) as { id: number; route_id: string }[]
 
-  if (!meta.length) return []
-  const routeOf = new Map(meta.map((row) => [row.id, row.route_id]))
-  const calls = new Map<number, Call[]>()
-  const ids = [...routeOf.keys()]
+  if (!meta.length) {
+    cache.trips.set(key, [])
+    return []
+  }
 
-  for (let offset = 0; offset < ids.length; offset += 400) {
-    const group = ids.slice(offset, offset + 400)
+  const calls = new Map<number, Call[]>()
+  const ids = meta.map((row) => row.id)
+  for (let offset = 0; offset < ids.length; offset += ACTIVE_BATCH) {
+    const group = ids.slice(offset, offset + ACTIVE_BATCH)
     const marks = group.map(() => "?").join(",")
     const rows = cache.db.prepare(`
       SELECT trip_id, seq, city_id, arr_min, dep_min
@@ -124,10 +163,12 @@ function loadTrips(cache: Cache, cityId: string): TripGroup[] {
   }
 
   const trips: TripGroup[] = []
-  for (const [id, routeId] of routeOf) {
-    const list = calls.get(id)
-    if (list && list.length >= 2) trips.push({ id, routeId, calls: list })
+  for (const row of meta) {
+    const list = calls.get(row.id)
+    if (list && list.length >= 2) trips.push({ id: row.id, routeId: row.route_id, calls: list })
   }
+  cache.trips.set(key, trips)
+  if (cache.trips.size > 24) cache.trips.delete(cache.trips.keys().next().value ?? key)
   return trips
 }
 
@@ -142,6 +183,60 @@ function hasDirect(cache: Cache, originId: string, destinationId: string) {
     LIMIT 1
   `).get(destinationId, originId) as { ok: number } | undefined
   return Boolean(row)
+}
+
+function probeServices(cache: Cache, services: string[], sql: string, params: unknown[], serviceParams = 1) {
+  if (!services.length) return false
+  for (let offset = 0; offset < services.length; offset += ACTIVE_BATCH) {
+    const batch = services.slice(offset, offset + ACTIVE_BATCH)
+    const marks = batch.map(() => "?").join(",")
+    const bind = [...params]
+    for (let pass = 0; pass < serviceParams; pass++) bind.push(...batch)
+    const row = cache.db.prepare(sql.replaceAll("/*SERVICES*/", marks)).get(...bind) as { ok: number } | undefined
+    if (row) return true
+  }
+  return false
+}
+
+function hasDirectForServices(cache: Cache, originId: string, destinationId: string, services: string[]) {
+  return probeServices(
+    cache,
+    services,
+    `
+    SELECT 1 AS ok
+    FROM calls o
+    JOIN calls d ON d.trip_id = o.trip_id AND d.city_id = ? AND d.seq > o.seq
+    JOIN trips t ON t.id = o.trip_id
+    WHERE o.city_id = ? AND t.service_id IN (/*SERVICES*/)
+    LIMIT 1
+  `,
+    [destinationId, originId],
+  )
+}
+
+/** One-change connection, same-day legs only (for empty-day and next-date scans). */
+function hasTransferForServices(cache: Cache, originId: string, destinationId: string, services: string[]) {
+  return probeServices(
+    cache,
+    services,
+    `
+    SELECT 1 AS ok
+    FROM calls o
+    JOIN trips t1 ON t1.id = o.trip_id AND t1.service_id IN (/*SERVICES*/)
+    JOIN calls alight ON alight.trip_id = t1.id AND alight.seq > o.seq AND alight.city_id NOT IN (?, ?)
+    JOIN calls board ON board.city_id = alight.city_id AND board.trip_id != t1.id AND board.dep_min - alight.arr_min BETWEEN ? AND ?
+    JOIN trips t2 ON t2.id = board.trip_id AND t2.route_id != t1.route_id AND t2.service_id IN (/*SERVICES*/)
+    JOIN calls dest ON dest.trip_id = t2.id AND dest.city_id = ? AND dest.seq > board.seq
+    WHERE o.city_id = ?
+    LIMIT 1
+  `,
+    [originId, destinationId, MIN_WAIT, MAX_WAIT, destinationId, originId],
+    2,
+  )
+}
+
+function dayHasTripServices(cache: Cache, originId: string, destinationId: string, services: string[]) {
+  return hasDirectForServices(cache, originId, destinationId, services) || hasTransferForServices(cache, originId, destinationId, services)
 }
 
 function leg(
@@ -268,41 +363,44 @@ function transfers(cache: Cache, originTrips: TripGroup[], destTrips: TripGroup[
   return found.sort((a, b) => a.arrMin - b.arrMin || a.depMin - b.depMin).slice(0, 8)
 }
 
-export function planJourney(originId: string, destinationId: string, date: string): PlanResult {
-  const cache = load()
+export function planJourney(originId: string, destinationId: string, date: string, region: Region = "eu"): PlanResult {
+  const cache = load(region)
   if (date < cache.start || date > cache.end) return { trips: [], nextDate: null }
 
   const services = activeServices(cache, date)
   if (!services.length) {
     return { trips: [], nextDate: nextRunningDate(cache, originId, destinationId, date) }
   }
-  setActive(cache, services)
-  const originTrips = loadTrips(cache, originId)
-  const destTrips = loadTrips(cache, destinationId)
-  const next = addDays(date, 1)
+  ensureActive(cache, date)
+  const originTrips = loadTrips(cache, originId, date)
+  const destTrips = loadTrips(cache, destinationId, date)
+  const direct = directs(cache, originTrips, originId, destinationId)
+
   let onward = destTrips
-  if (next <= cache.end) {
+  const next = addDays(date, 1)
+  if (direct.length < 15 && next <= cache.end) {
     const nextServices = activeServices(cache, next)
     if (nextServices.length) {
-      setActive(cache, nextServices)
-      onward = destTrips.concat(shiftTrips(loadTrips(cache, destinationId), 1440))
+      ensureActive(cache, next)
+      onward = destTrips.concat(shiftTrips(loadTrips(cache, destinationId, next), 1440))
+      ensureActive(cache, date)
     }
   }
-  const direct = directs(cache, originTrips, originId, destinationId)
+
   const change = transfers(cache, originTrips, onward, originId, destinationId)
   const trips = [...direct, ...change]
-  return {
-    trips,
-    nextDate: trips.length ? null : nextRunningDate(cache, originId, destinationId, date),
-  }
+  if (trips.length) return { trips, nextDate: null }
+
+  const nextDate = nextRunningDate(cache, originId, destinationId, date)
+  return { trips, nextDate }
 }
 
-export function routeTimetable(routeId: string, date: string): RouteTimetable {
-  const cache = load()
+export function routeTimetable(routeId: string, date: string, region: Region = "eu"): RouteTimetable {
+  const cache = load(region)
   if (!routeId || date < cache.start || date > cache.end) return { trips: [], nextDate: null }
   const services = activeServices(cache, date)
   if (!services.length) return { trips: [], nextDate: nextRouteDate(cache, routeId, date) }
-  setActive(cache, services)
+  ensureActive(cache, date)
   const trips = readRouteTrips(cache, routeId)
   return { trips, nextDate: trips.length ? null : nextRouteDate(cache, routeId, date) }
 }
@@ -356,7 +454,7 @@ function nextRouteDate(cache: Cache, routeId: string, date: string) {
     if (next > cache.end) return null
     const services = activeServices(cache, next)
     if (!services.length) continue
-    setActive(cache, services)
+    ensureActive(cache, next)
     const row = cache.db.prepare(`
       SELECT 1 AS ok
       FROM trips
@@ -369,13 +467,13 @@ function nextRouteDate(cache: Cache, routeId: string, date: string) {
   return null
 }
 
-export function runningAt(date: string, minute: number): RunningLeg[] {
-  const cache = load()
+export function runningAt(date: string, minute: number, region: Region = "eu"): RunningLeg[] {
+  const cache = load(region)
   if (date < cache.start || date > cache.end) return []
   const clock = ((minute % 1440) + 1440) % 1440
   const services = activeServices(cache, date)
   if (!services.length) return []
-  setActive(cache, services)
+  ensureActive(cache, date)
   const later = clock + 1440
   const rows = cache.db.prepare(`
     SELECT route_id, from_city, to_city, dep_min, arr_min
@@ -405,11 +503,7 @@ function nextRunningDate(cache: Cache, originId: string, destinationId: string, 
     if (next > cache.end) return null
     const services = activeServices(cache, next)
     if (!services.length) continue
-    setActive(cache, services)
-    if (hasDirect(cache, originId, destinationId)) return next
-    const originTrips = loadTrips(cache, originId)
-    const destTrips = loadTrips(cache, destinationId)
-    if (transfers(cache, originTrips, destTrips, originId, destinationId).length > 0) return next
+    if (dayHasTripServices(cache, originId, destinationId, services)) return next
   }
   return null
 }

@@ -1,5 +1,7 @@
 export type Mode = "bus" | "train"
-export type VehicleFilter = "all" | Mode
+export type Agency = "flix" | "greyhound"
+export type Region = "eu" | "us"
+export type VehicleFilter = "all" | Mode | Agency
 export type AppMode = "explore" | "plan"
 
 export type City = {
@@ -23,6 +25,7 @@ export type RouteRec = {
   id: string
   name: string
   mode: Mode
+  agency?: Agency
   cc: string
   cities: string[]
   stops: string[]
@@ -101,6 +104,6 @@ export type RunningLeg = {
 }
 
 export type MapOverlay = {
-  lines: { mode: Mode; coords: [number, number][]; color?: string }[]
+  lines: { mode: Mode; coords: [number, number][]; color?: string; agency?: Agency }[]
   via: { name: string; lon: number; lat: number } | null
 }

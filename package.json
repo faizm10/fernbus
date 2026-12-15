@@ -1,0 +1,50 @@
+{
+  "name": "gtfs",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build:data": "node scripts/build-network.mjs",
+    "mcp": "node mcp/server.mjs",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.9.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@rapideditor/country-coder": "^6.0.0",
+    "class-variance-authority": "^0.7.1",
+    "cmdk": "^1.1.1",
+    "cn": "^0.5.2",
+    "csv-parse": "^7.0.3",
+    "date-fns": "^4.4.0",
+    "lucide-react": "^1.92.0",
+    "mapbox-gl": "^3.37.1",
+    "maplibre-gl": "^6.22.0",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-day-picker": "^10.0.3",
+    "react-dom": "19.3.1",
+    "shadcn": "^4.24.1",
+    "tw-animate-css": "^1.5.0",
+    "zod": "^4.6.7"
+  },
+  "overrides": {
+    "@babel/helpers": "7.29.19"
+  },
+  "devDependencies": {
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/maplibre-gl": "^1.13.2",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.1",
+    "tailwindcss": "4.3.3",
+    "typescript": "^5"
+  }
+}

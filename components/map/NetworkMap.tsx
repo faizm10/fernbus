@@ -40,7 +40,7 @@ type Props = {
   sheetOpen: boolean
   overlay: MapOverlay | null
   focusBounds: [number, number, number, number] | null
-  coaches: { lon: number; lat: number; mode: Mode; agency?: Agency }[]
+  coaches: { lon: number; lat: number; mode: Mode; agency?: Agency; highlight?: boolean }[]
   focusColors: { id: string; color: string }[]
   hoverRouteId: string | null
   onSelectRoute: (id: string) => void
@@ -142,11 +142,12 @@ export function NetworkMap({
         id: "coaches",
         type: "circle",
         source: "coaches",
+        layout: { "circle-sort-key": ["case", ["get", "highlight"], 1, 0] },
         paint: {
-          "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 1.6, 8, 3.4],
+          "circle-radius": ["case", ["get", "highlight"], 7, ["interpolate", ["linear"], ["zoom"], 3, 1.6, 8, 3.4]],
           "circle-color": RESTING_COLOR,
-          "circle-stroke-width": 1,
-          "circle-stroke-color": "#F7F8F6",
+          "circle-stroke-width": ["case", ["get", "highlight"], 3, 1],
+          "circle-stroke-color": ["case", ["get", "highlight"], "#E6FF55", "#F7F8F6"],
         },
       })
       map.addLayer({
@@ -343,7 +344,7 @@ export function NetworkMap({
       type: "FeatureCollection",
       features: coaches.map((coach, index) => ({
         type: "Feature" as const,
-        properties: { mode: coach.mode, agency: coach.agency ?? "", id: String(index) },
+        properties: { mode: coach.mode, agency: coach.agency ?? "", id: String(index), highlight: Boolean(coach.highlight) },
         geometry: { type: "Point" as const, coordinates: [coach.lon, coach.lat] },
       })),
     })

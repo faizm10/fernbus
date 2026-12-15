@@ -467,20 +467,22 @@ function nextRouteDate(cache: Cache, routeId: string, date: string) {
   return null
 }
 
-export function runningAt(date: string, minute: number, region: Region = "eu"): RunningLeg[] {
+/** Legs on the road at `minute`, or at any moment of the `span` minutes after it. */
+export function runningAt(date: string, minute: number, region: Region = "eu", span = 0): RunningLeg[] {
   const cache = load(region)
   if (date < cache.start || date > cache.end) return []
   const clock = ((minute % 1440) + 1440) % 1440
   const services = activeServices(cache, date)
   if (!services.length) return []
   ensureActive(cache, date)
+  const width = Math.max(0, Math.min(120, Math.floor(span)))
   const later = clock + 1440
   const rows = cache.db.prepare(`
     SELECT route_id, from_city, to_city, dep_min, arr_min
     FROM legs
     WHERE service_id IN (SELECT service_id FROM active_services)
       AND ((dep_min <= ? AND arr_min > ?) OR (dep_min <= ? AND arr_min > ?))
-  `).all(clock, clock, later, later) as {
+  `).all(clock + width, clock, later + width, later) as {
     route_id: string
     from_city: string
     to_city: string

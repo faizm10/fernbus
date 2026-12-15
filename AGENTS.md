@@ -41,7 +41,7 @@ Credit stays on the map: schedule from FlixMobility Tech GmbH, data under the Op
 
 ## Planner
 
-City to its stops. A direct trip is one route that serves both cities in order on the chosen date. A change is two routes that share a city, with a wait of at least 20 minutes and at most 6 hours. Direct trips come first. One change maximum. The feed window is in `network.json` under `feed`. An empty day returns the next date within 21 days that has a trip, when one exists.
+City to its stops. A direct trip is one route that serves both cities in order on the chosen date. A change is two routes that share a city, with a wait of at least 20 minutes and at most 18 hours. The second coach can leave the next day. Direct trips come first. One change maximum. The feed window is in `network.json` under `feed`. An empty day returns the next date within 21 days that has a trip, when one exists.
 
 ## Map
 

@@ -568,10 +568,21 @@ export function MapApp() {
                       className="py-1 text-center font-mono text-[11px]"
                       style={{ color: selected ? (trip.legs[0].mode === "train" ? "#8C3A12" : "#1F6B3A") : "#5c675f" }}
                     >
-                      {formatClock(trip.depMin)} {trip.legs[0].from} — {last.to} · {formatDuration(trip.arrMin - trip.depMin)}
-                      {trip.kind === "direct"
-                        ? ` · ${trip.legs[0].calls === 0 ? "No intermediate stops" : trip.legs[0].calls === 1 ? "1 stop" : `${trip.legs[0].calls} stops`}`
-                        : ` · Change at ${trip.via}`}
+                      {trip.kind === "direct" ? (
+                        <>
+                          {formatClock(trip.depMin)} {trip.legs[0].from} — {last.to} · {formatDuration(trip.arrMin - trip.depMin)}
+                          {` · ${trip.legs[0].calls === 0 ? "No intermediate stops" : trip.legs[0].calls === 1 ? "1 stop" : `${trip.legs[0].calls} stops`}`}
+                        </>
+                      ) : (
+                        <span className="block">
+                          {trip.legs.map((leg, index) => (
+                            <span key={`${leg.routeId}-${leg.depMin}`} className="block">
+                              {formatClock(leg.depMin)} {leg.from} — {leg.to} {formatClock(leg.arrMin)} · {leg.routeName}
+                              {index === 0 && trip.waitMin != null ? ` · ${formatDuration(trip.waitMin)} in ${trip.via}` : ""}
+                            </span>
+                          ))}
+                        </span>
+                      )}
                     </button>
                   )
                 })}

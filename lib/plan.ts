@@ -200,6 +200,16 @@ function directs(cache: Cache, trips: TripGroup[], originId: string, destination
   return found
 }
 
+const MIN_WAIT = 20
+const MAX_WAIT = 18 * 60
+
+function shiftTrips(trips: TripGroup[], minutes: number) {
+  return trips.map((trip) => ({
+    ...trip,
+    calls: trip.calls.map((call) => ({ ...call, arr: call.arr + minutes, dep: call.dep + minutes })),
+  }))
+}
+
 function transfers(cache: Cache, originTrips: TripGroup[], destTrips: TripGroup[], originId: string, destinationId: string) {
   const byCity = new Map<string, { trip: TripGroup; board: Call; dest: Call }[]>()
   for (const trip of destTrips) {
@@ -229,7 +239,7 @@ function transfers(cache: Cache, originTrips: TripGroup[], destTrips: TripGroup[
       for (const option of options) {
         if (option.trip.routeId === trip.routeId) continue
         const wait = option.board.dep - call.arr
-        if (wait < 20 || wait > 360) continue
+        if (wait < MIN_WAIT || wait > MAX_WAIT) continue
         if (!best || option.dest.arr < best.arr || (option.dest.arr === best.arr && wait < best.wait)) {
           best = { via: call, board: option.board, dest: option.dest, other: option.trip, wait, arr: option.dest.arr }
         }
@@ -269,8 +279,17 @@ export function planJourney(originId: string, destinationId: string, date: strin
   setActive(cache, services)
   const originTrips = loadTrips(cache, originId)
   const destTrips = loadTrips(cache, destinationId)
+  const next = addDays(date, 1)
+  let onward = destTrips
+  if (next <= cache.end) {
+    const nextServices = activeServices(cache, next)
+    if (nextServices.length) {
+      setActive(cache, nextServices)
+      onward = destTrips.concat(shiftTrips(loadTrips(cache, destinationId), 1440))
+    }
+  }
   const direct = directs(cache, originTrips, originId, destinationId)
-  const change = transfers(cache, originTrips, destTrips, originId, destinationId)
+  const change = transfers(cache, originTrips, onward, originId, destinationId)
   const trips = [...direct, ...change]
   return {
     trips,

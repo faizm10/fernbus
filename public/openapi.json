@@ -45,7 +45,7 @@
     "/api/plan": {
       "post": {
         "operationId": "planTrip",
-        "summary": "Direct trips, then one change of at least 20 minutes",
+        "summary": "Direct trips, then one change of 20 minutes to 18 hours. The second coach can leave the next day.",
         "requestBody": {
           "required": true,
           "content": {

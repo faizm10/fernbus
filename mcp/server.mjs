@@ -55,7 +55,7 @@ server.registerTool(
   "plan_trip",
   {
     description:
-      "One city pair on a date. Direct coaches first, then one change of 20 minutes to 6 hours. Returns clock times and duration. Optional mode bus or train. No fares and no live vehicles.",
+      "One city pair on a date. Direct coaches first, then one change of 20 minutes to 18 hours, including a coach that leaves the next day. Returns clock times and duration. Optional mode bus or train. No fares and no live vehicles.",
     inputSchema: {
       originId: z.string(),
       destinationId: z.string(),

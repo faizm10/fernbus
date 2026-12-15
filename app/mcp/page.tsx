@@ -28,10 +28,14 @@ export default function McpPage() {
         <li>GET /api/route?id=N215</li>
         <li>GET /api/destinations?city=DE-berlin</li>
         <li>POST /api/plan — originId, destinationId, date</li>
+        <li>GET /api/timetable?id=N215&amp;date=2026-12-15</li>
         <li>GET /api/running?date=2026-12-15&amp;minute=380</li>
       </ul>
       <p>A direct trip is one route that serves both cities in order. A change is two routes that share a city, with a wait of at least 20 minutes and at most 6 hours.</p>
-      <p>Cursor can also run the local stdio server with <span className="font-mono">npm run mcp</span>.</p>
+      <p>
+        Cursor can also run the local stdio server with <span className="font-mono">npm run mcp</span>. <span className="font-mono">prepare_trip</span> takes a city, a country,{" "}
+        <span className="font-mono">Zagreb to Sofia</span>, or a chain such as <span className="font-mono">Rome to Florence to Venice</span>, and with a date it returns the coach, the clock, and the duration.
+      </p>
       <pre className="overflow-x-auto font-mono text-[11px] leading-5">{`{
   "mcpServers": {
     "europe-coach-map": {

@@ -65,6 +65,17 @@
         "responses": { "200": { "description": "Trips" } }
       }
     },
+    "/api/timetable": {
+      "get": {
+        "operationId": "routeTimetable",
+        "summary": "Departures of one route on a date, with the clock at each city. No fares.",
+        "parameters": [
+          { "name": "id", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "date", "in": "query", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Departures" } }
+      }
+    },
     "/api/running": {
       "get": {
         "operationId": "runningOnTimetable",

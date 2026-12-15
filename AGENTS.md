@@ -53,9 +53,11 @@ Footer links: `/sources`, `/privacy`, `/routes`, `/mcp`. The public site is `htt
 
 `npm run mcp` starts a stdio server at `mcp/server.mjs`. It uses the same queries as the HTTP routes. Tools:
 
+- `prepare_trip` — a city, a country, `Zagreb to Sofia`, `Istanbul to Italy`, or an ordered list of stops. Optional date and mode `bus` or `train`. Clock times and duration when a date is set
 - `search_places` — city name
 - `search_routes` — route name, optional mode `bus` or `train`
-- `plan_trip` — origin city id, destination city id, date `YYYY-MM-DD`
+- `plan_trip` — origin city id, destination city id, date `YYYY-MM-DD`, optional mode
+- `route_timetable` — route id and date, the clock at each city
 - `route_detail` — route id
 - `destinations_from` — city id
 - `running_on_timetable` — date and minute, scheduled position, not a live vehicle
@@ -67,6 +69,7 @@ HTTP, also described in `public/openapi.json`:
 - `GET /api/route?id=`
 - `GET /api/destinations?city=`
 - `POST /api/plan`
+- `GET /api/timetable?id=&date=`
 - `GET /api/running?date=&minute=`
 
 Cursor config:

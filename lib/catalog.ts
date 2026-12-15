@@ -20,6 +20,10 @@ function loadIndex() {
   return globalCatalog.__flixIndex
 }
 
+export function networkIndex() {
+  return loadIndex()
+}
+
 export function searchPlaces(query: string) {
   return loadNetwork()
     .cities.flatMap((city) => {

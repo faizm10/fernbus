@@ -3,31 +3,8 @@
 import { useMemo, useState } from "react"
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { scoreMatch } from "@/lib/format"
+import { planQuery } from "@/lib/match"
 import type { City, Network, RouteRec } from "@/lib/types"
-
-function bestCity(cities: City[], query: string) {
-  let best: { city: City; score: number } | null = null
-  for (const city of cities) {
-    const score = scoreMatch(query, [city.name, ...city.aliases])
-    if (score === null) continue
-    if (!best || score < best.score || (score === best.score && city.name.length < best.city.name.length)) {
-      best = { city, score }
-    }
-  }
-  return best?.city ?? null
-}
-
-function bestCountry(countries: Network["countries"], query: string) {
-  let best: { country: Network["countries"][number]; score: number } | null = null
-  for (const country of countries) {
-    const score = scoreMatch(query, [country.name])
-    if (score === null) continue
-    if (!best || score < best.score || (score === best.score && country.name.length < best.country.name.length)) {
-      best = { country, score }
-    }
-  }
-  return best?.country ?? null
-}
 
 export function SearchPalette({
   open,
@@ -47,20 +24,7 @@ export function SearchPalette({
   onCountry: (originId: string, countryCode: string) => void
 }) {
   const [query, setQuery] = useState("")
-  const plan = useMemo(() => {
-    const parts = query.split(/\s+to\s+/i)
-    if (parts.length !== 2) return null
-    const fromCity = bestCity(network.cities, parts[0])
-    const toCity = bestCity(network.cities, parts[1])
-    const fromCountry = bestCountry(network.countries, parts[0])
-    const toCountry = bestCountry(network.countries, parts[1])
-    const fromIsCountry = fromCountry && (!fromCity || fromCountry.name.length <= fromCity.name.length)
-    const toIsCountry = toCountry && (!toCity || toCountry.name.length <= toCity.name.length)
-    if (!fromIsCountry && !toIsCountry && fromCity && toCity && fromCity.id !== toCity.id) return { kind: "cities" as const, from: fromCity, to: toCity }
-    if (!fromIsCountry && toIsCountry && fromCity && toCountry) return { kind: "country" as const, from: fromCity, country: toCountry }
-    if (fromIsCountry && !toIsCountry && toCity && fromCountry) return { kind: "country" as const, from: toCity, country: fromCountry }
-    return null
-  }, [network, query])
+  const plan = useMemo(() => planQuery(network, query), [network, query])
 
   const hits = useMemo(() => {
     if (plan) return { cities: [] as City[], routes: [] as RouteRec[] }

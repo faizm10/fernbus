@@ -1,8 +1,9 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod"
+import { prepareTrip, presentJourney, presentTimetable } from "../lib/ask.ts"
 import { destinationsFor, routeDetail, searchPlaces, searchRoutes } from "../lib/catalog.ts"
-import { planJourney, runningAt } from "../lib/plan.ts"
+import { runningAt } from "../lib/plan.ts"
 
 function text(value) {
   return { content: [{ type: "text", text: JSON.stringify(value) }] }
@@ -29,15 +30,59 @@ server.registerTool(
 )
 
 server.registerTool(
+  "prepare_trip",
+  {
+    description:
+      "Prepare a trip from the timetable. Pass a city, a country, 'Zagreb to Sofia', 'Istanbul to Italy', 'Rome to Florence to Venice', or stops in order. Add date YYYY-MM-DD for clock times and duration, and mode bus or train. A country lists every coach from the city that calls there. No fares and no live vehicles.",
+    inputSchema: {
+      query: z.string().optional(),
+      stops: z.array(z.string()).optional(),
+      date: z.string().optional(),
+      mode: z.enum(["bus", "train"]).optional(),
+    },
+  },
+  async (input) => {
+    try {
+      return text(prepareTrip(input))
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "failed"
+      return text({ error: message === "missing" ? "missing" : "failed" })
+    }
+  },
+)
+
+server.registerTool(
   "plan_trip",
   {
-    description: "Direct trips first, then one change of at least 20 minutes. Date is YYYY-MM-DD. No fares and no live vehicles.",
-    inputSchema: { originId: z.string(), destinationId: z.string(), date: z.string() },
+    description:
+      "One city pair on a date. Direct coaches first, then one change of 20 minutes to 6 hours. Returns clock times and duration. Optional mode bus or train. No fares and no live vehicles.",
+    inputSchema: {
+      originId: z.string(),
+      destinationId: z.string(),
+      date: z.string(),
+      mode: z.enum(["bus", "train"]).optional(),
+    },
   },
-  async ({ originId, destinationId, date }) => {
+  async ({ originId, destinationId, date, mode }) => {
     if (originId === destinationId) return text({ error: "same" })
     try {
-      return text(planJourney(originId, destinationId, date))
+      return text(presentJourney(originId, destinationId, date, mode))
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "failed"
+      return text({ error: message === "missing" ? "missing" : "failed" })
+    }
+  },
+)
+
+server.registerTool(
+  "route_timetable",
+  {
+    description: "Every departure of one route on a date, with the clock at each city. No fares and no live vehicles.",
+    inputSchema: { routeId: z.string(), date: z.string() },
+  },
+  async ({ routeId, date }) => {
+    try {
+      return text(presentTimetable(routeId, date))
     } catch (error) {
       const message = error instanceof Error ? error.message : "failed"
       return text({ error: message === "missing" ? "missing" : "failed" })

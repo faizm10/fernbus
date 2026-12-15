@@ -173,7 +173,10 @@ export function NetworkMap({
       mapRef.current = map
       setReady(true)
     })
+    const observer = new ResizeObserver(() => map.resize())
+    observer.observe(container)
     return () => {
+      observer.disconnect()
       viaRef.current?.remove()
       map.remove()
       mapRef.current = null
@@ -323,15 +326,16 @@ export function NetworkMap({
   useEffect(() => {
     const map = mapRef.current
     if (!ready || !map || !focusBounds) return
-    const narrow = window.innerWidth < 768
+    const narrow = window.innerWidth < 721
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    map.resize()
     map.fitBounds(
       [
         [focusBounds[0], focusBounds[1]],
         [focusBounds[2], focusBounds[3]],
       ],
       {
-        padding: { top: 64, bottom: narrow ? 168 : 112, left: 32, right: 32 },
+        padding: { top: 56, bottom: sheetOpen && narrow ? 24 : 48, left: 28, right: 28 },
         duration: reduce ? 0 : 650,
         maxZoom: 9,
       },

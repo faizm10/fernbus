@@ -18,7 +18,7 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 # Europe coach map
 
-A map of the public European FlixBus and FlixTrain timetable. Not an official Flix site. The page is the map: a command palette, one destination-blind line, and trip rows as type. There are no panels, sheets, or drawers.
+A map of the public European FlixBus and FlixTrain timetable. Not an official Flix site. The page is the map until a city, a route, or a trip is chosen. That opens a sidebar with the destination blind, the timetable, and the trips. On a narrow window the sidebar docks to the bottom. Search, Plan, and Run stay on the map.
 
 ## Data
 

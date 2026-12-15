@@ -1,0 +1,71 @@
+import type { NetworkIndex } from "./network.ts"
+import type { Mode } from "./types.ts"
+
+export type Connection = {
+  cityId: string
+  name: string
+  country: string
+  routeId: string
+  routeName: string
+  mode: Mode
+  weekdayTrips: number
+  /** A city on the way when the origin and this stop do not share a coach. */
+  via: string | null
+}
+
+/** Cities on a coach to the destination that Rome, for example, can reach in one or two rides. */
+export function connectingHubs(index: NetworkIndex, originId: string, destinationId: string, mode?: "bus" | "train"): Connection[] {
+  const fromOrigin = new Map<string, { via: string | null; viaId: string | null; trips: number }>()
+  for (const route of index.routesByCity.get(originId) ?? []) {
+    if (mode && route.mode !== mode) continue
+    for (const cityId of route.cities) {
+      if (cityId === originId) continue
+      const current = fromOrigin.get(cityId)
+      if (!current || route.weekdayTrips > current.trips) fromOrigin.set(cityId, { via: null, viaId: null, trips: route.weekdayTrips })
+    }
+  }
+
+  const weight = (cityId: string) => (index.routesByCity.get(cityId) ?? []).reduce((sum, route) => sum + route.weekdayTrips, 0)
+  for (const mid of [...fromOrigin.keys()]) {
+    if (fromOrigin.get(mid)?.via) continue
+    const midName = index.cities.get(mid)?.name
+    if (!midName) continue
+    for (const route of index.routesByCity.get(mid) ?? []) {
+      if (mode && route.mode !== mode) continue
+      for (const cityId of route.cities) {
+        if (cityId === originId || cityId === mid || fromOrigin.get(cityId)?.via === null) continue
+        const current = fromOrigin.get(cityId)
+        const better = !current || route.weekdayTrips > current.trips || (route.weekdayTrips === current.trips && current.viaId != null && weight(mid) > weight(current.viaId))
+        if (!better) continue
+        fromOrigin.set(cityId, { via: midName, viaId: mid, trips: route.weekdayTrips })
+      }
+    }
+  }
+
+  const found: Connection[] = []
+  const seen = new Set<string>()
+  for (const route of index.routesByCity.get(destinationId) ?? []) {
+    if (mode && route.mode !== mode) continue
+    for (const cityId of route.cities) {
+      if (cityId === destinationId || cityId === originId || seen.has(cityId)) continue
+      const reached = fromOrigin.get(cityId)
+      const city = index.cities.get(cityId)
+      if (!reached || !city) continue
+      seen.add(cityId)
+      found.push({
+        cityId,
+        name: city.name,
+        country: city.country,
+        routeId: route.id,
+        routeName: route.name,
+        mode: route.mode,
+        weekdayTrips: route.weekdayTrips,
+        via: reached.via,
+      })
+    }
+  }
+
+  return found
+    .sort((a, b) => Number(Boolean(a.via)) - Number(Boolean(b.via)) || b.weekdayTrips - a.weekdayTrips || a.name.localeCompare(b.name))
+    .slice(0, 8)
+}

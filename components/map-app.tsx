@@ -9,6 +9,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cityDestinations } from "@/lib/destinations"
 import { defaultDate, formatClock, formatDuration, formatWhen, modeLabel, toIso } from "@/lib/format"
 import { boundsOf, pointAlong, sliceShape, unionBounds } from "@/lib/geo"
+import { connectingHubs } from "@/lib/connections"
 import { indexNetwork } from "@/lib/network"
 import { pairRole, routesJoining, routesToCountry } from "@/lib/pair-routes"
 import { colorByRoute } from "@/lib/route-colors"
@@ -313,6 +314,12 @@ export function MapApp() {
   }
 
   const stopRoutes = selectedStop && index ? (index.routesByStop.get(selectedStop.id) ?? []).slice(0, 8) : []
+  const connections = useMemo(() => {
+    if (!index || !originId || !destinationId || originId === destinationId) return []
+    if (planStatus !== "ready" || (trips && trips.length > 0)) return []
+    return connectingHubs(index, originId, destinationId, vehicle === "all" ? undefined : vehicle)
+  }, [index, originId, destinationId, planStatus, trips, vehicle])
+
   const blind = selectedTrip
     ? { text: `${selectedTrip.legs[0].from} — ${selectedTrip.legs[selectedTrip.legs.length - 1].to}`, time: formatClock(selectedTrip.depMin) }
     : selectedRoute
@@ -327,9 +334,235 @@ export function MapApp() {
             ? { text: focusCity.name }
             : null
 
+  const sidebarOpen = Boolean(blind || trips || planStatus === "loading" || planStatus === "missing" || planStatus === "failed")
+
   return (
     <main className="flex h-dvh w-full flex-col overflow-hidden">
-      <div className="relative h-[95%] min-h-0">
+      <div className="flex h-[95%] min-h-0 flex-col min-[721px]:flex-row">
+      {sidebarOpen ? (
+        <aside className="order-2 flex max-h-[46%] min-h-0 w-full shrink-0 flex-col gap-3 overflow-y-auto border-t border-[#d5ddd6] bg-[#F7F8F6] px-4 py-4 min-[721px]:order-none min-[721px]:max-h-none min-[721px]:w-[340px] min-[721px]:border-t-0 min-[721px]:border-r">
+          {blind ? <DestinationBlind text={blind.text} time={blind.time} /> : null}
+          {selectedRoute ? (
+            <p className="font-mono text-[11px] text-[#1a2420]">
+              {selectedRoute.weekdayTrips > 0 ? (
+                <>
+                  {selectedRoute.weekdayTrips}/day · {modeLabel(selectedRoute.mode)}
+                  {selectedRoute.lastMin != null && selectedRoute.firstMin != null ? ` · ${formatClock(selectedRoute.firstMin)}–${formatClock(selectedRoute.lastMin)}` : ""}
+                </>
+              ) : (
+                "Weekends only"
+              )}
+              {" · "}
+              <button
+                type="button"
+                className="uppercase underline"
+                style={{ color: timesOpen ? (selectedRoute.mode === "train" ? "#8C3A12" : "#1F6B3A") : undefined }}
+                onClick={() => setTimesOpen((open) => !open)}
+              >
+                Times
+              </button>
+              {timesOpen ? <span className="text-[#5c675f]"> · {formatWhen(serviceDate)}</span> : null}
+            </p>
+          ) : null}
+          {timesOpen && selectedRoute ? (
+            <div className="flex flex-col">
+              {timesStatus === "loading" ? <p className="py-1 font-mono text-[11px]">Reading the timetable…</p> : null}
+              {timesStatus === "missing" ? <p className="py-1 text-sm">The timetable is not built yet.</p> : null}
+              {timesStatus === "failed" ? <p className="py-1 text-sm">The timetable could not be read.</p> : null}
+              {timesStatus === "ready" && timetable && timetable.trips.length === 0 ? (
+                <div className="py-1 text-sm text-[#1a2420]">
+                  <p>No departure that day.</p>
+                  {timetable.nextDate ? (
+                    <button type="button" className="mt-1 underline" onClick={() => setDate(timetable.nextDate)}>
+                      Next departure is {formatWhen(timetable.nextDate)}.
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+              {timesStatus === "ready" && timetable
+                ? timetable.trips.map((departure) => {
+                    const open = openDeparture === departure.id
+                    const ink = selectedRoute.mode === "train" ? "#8C3A12" : "#1F6B3A"
+                    return (
+                      <div key={departure.id}>
+                        <button
+                          type="button"
+                          className="w-full py-0.5 text-left font-mono text-[11px]"
+                          style={{ color: open ? ink : "#1a2420" }}
+                          onClick={() => setOpenDeparture((current) => (current === departure.id ? null : departure.id))}
+                        >
+                          {formatClock(departure.depMin)} {departure.from} — {departure.to} · {formatDuration(departure.arrMin - departure.depMin)}
+                        </button>
+                        {open ? (
+                          <div className="pb-1 text-left font-mono text-[11px]">
+                            {departure.calls.map((call, index) => {
+                              const last = index === departure.calls.length - 1
+                              const clock = last ? call.arrMin : call.depMin
+                              return (
+                                <p key={`${departure.id}-${index}`}>
+                                  <span className="inline-block w-16" style={{ color: ink }}>{formatClock(clock)}</span>
+                                  {call.city}
+                                </p>
+                              )
+                            })}
+                          </div>
+                        ) : null}
+                      </div>
+                    )
+                  })
+                : null}
+            </div>
+          ) : null}
+          {destinations.length > 0 ? (
+            <div className="flex flex-col">
+              {destinations.map((destination) => {
+                const color = routeColors.get(destination.routeId) ?? "#1F6B3A"
+                const hot = hoverRouteId === destination.routeId
+                return (
+                  <button
+                    key={destination.cityId}
+                    type="button"
+                    className="py-0.5 text-left font-mono text-[11px]"
+                    onMouseEnter={() => setHoverRouteId(destination.routeId)}
+                    onMouseLeave={() => setHoverRouteId((current) => (current === destination.routeId ? null : current))}
+                    onFocus={() => setHoverRouteId(destination.routeId)}
+                    onBlur={() => setHoverRouteId(null)}
+                    onClick={() => focusCityId && void showTrips(focusCityId, destination.cityId)}
+                  >
+                    <span
+                      className="mr-1.5 inline-block size-1.5 rounded-full align-middle"
+                      style={{ background: color, boxShadow: hot ? "0 0 0 2px #E6FF55" : "0 0 0 1px #f7f8f6" }}
+                    />
+                    <span style={{ color }}>{destination.name}</span>
+                    <span className="text-[#5c675f]"> · {destination.routeName}</span>
+                    {destination.weekdayTrips > 0 ? (
+                      <span style={{ color: destination.mode === "train" ? "#8C3A12" : "#1F6B3A" }}> · {destination.weekdayTrips}/day</span>
+                    ) : null}
+                  </button>
+                )
+              })}
+            </div>
+          ) : null}
+          {selectedStop && !selectedRoute ? (
+            <div className="flex flex-col">
+              {stopRoutes.map((route) => (
+                <button
+                  key={route.id}
+                  type="button"
+                  className="py-0.5 text-left font-mono text-[11px] text-[#1a2420]"
+                  onClick={() => {
+                    setSelectedRouteId(route.id)
+                    setSelectedStopId(null)
+                  }}
+                >
+                  {route.name}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {country && originCity && pairRoutes.length === 0 ? (
+            <p className="text-sm text-[#1a2420]">No direct coach or train from {originCity.name} reaches {country.name}.</p>
+          ) : null}
+          {pairRoutes.length > 0 && originCity && (destinationCity || country) && !selectedTrip ? (
+            <div className="flex flex-col">
+              {pairRoutes.map((route) => {
+                const color = pairColors.get(route.routeId) ?? "#1F6B3A"
+                const picked = selectedRouteId === route.routeId
+                const via = route.between.slice(0, 8).join(" · ")
+                return (
+                  <button
+                    key={route.routeId}
+                    type="button"
+                    className="py-1 text-left font-mono text-[11px]"
+                    onClick={() => {
+                      setSelectedRouteId((current) => (current === route.routeId ? null : route.routeId))
+                      setSelectedTripId(null)
+                      setSelectedStopId(null)
+                    }}
+                  >
+                    <span
+                      className="mr-1.5 inline-block size-1.5 rounded-full align-middle"
+                      style={{ background: color, boxShadow: picked ? "0 0 0 2px #E6FF55" : "0 0 0 1px #f7f8f6" }}
+                    />
+                    <span style={{ color }}>{route.name}</span>
+                    <span className="text-[#5c675f]"> · {pairRole(route, originCity.name, route.place ?? destinationCity?.name ?? country?.name ?? "")}</span>
+                    {route.weekdayTrips > 0 ? (
+                      <span style={{ color: route.mode === "train" ? "#8C3A12" : "#1F6B3A" }}> · {route.weekdayTrips}/day</span>
+                    ) : null}
+                    <span className="block text-[#1a2420]">{via || "No stop in between"}{route.between.length > 8 ? " · …" : ""}</span>
+                  </button>
+                )
+              })}
+            </div>
+          ) : null}
+          {planStatus === "loading" ? <p className="font-mono text-[11px]">Looking up trips…</p> : null}
+          {planStatus === "missing" ? <p className="text-sm">The timetable is not built yet. Run npm run build:data, then try again.</p> : null}
+          {planStatus === "failed" ? <p className="text-sm">The timetable could not be read.</p> : null}
+          {trips && trips.length === 0 ? (
+            <div className="text-sm text-[#1a2420]">
+              <p>No coach or train runs that day in one change.</p>
+              {nextDate && originId && destinationId ? (
+                <button type="button" className="mt-1 underline" onClick={() => void showTrips(originId, destinationId, nextDate)}>
+                  Next trip is {formatWhen(nextDate)}.
+                </button>
+              ) : null}
+              {connections.length > 0 ? (
+                <div className="mt-4">
+                  <p className="font-mono text-[11px] tracking-wide text-[#5c675f] uppercase">Possible connections</p>
+                  {connections.map((connection) => (
+                    <button
+                      key={connection.cityId}
+                      type="button"
+                      className="block w-full py-1 text-left font-mono text-[11px]"
+                      onMouseEnter={() => setHoverRouteId(connection.routeId)}
+                      onMouseLeave={() => setHoverRouteId((current) => (current === connection.routeId ? null : current))}
+                      onClick={() => originId && void showTrips(originId, connection.cityId)}
+                    >
+                      <span className="text-[#1a2420]">{connection.name}</span>
+                      <span className="text-[#5c675f]"> · {connection.routeName}</span>
+                      {connection.via ? <span className="block text-[#1a2420]">via {connection.via}</span> : null}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {trips && trips.length > 0 ? (
+            <div className="flex flex-col">
+              {trips.map((trip) => {
+                const last = trip.legs[trip.legs.length - 1]
+                const selected = trip.id === selectedTripId
+                return (
+                  <button
+                    key={trip.id}
+                    type="button"
+                    onClick={() => setSelectedTripId(trip.id)}
+                    className="py-1 text-left font-mono text-[11px]"
+                    style={{ color: selected ? (trip.legs[0].mode === "train" ? "#8C3A12" : "#1F6B3A") : "#5c675f" }}
+                  >
+                    {trip.kind === "direct" ? (
+                      <>
+                        {formatClock(trip.depMin)} {trip.legs[0].from} — {last.to} · {formatDuration(trip.arrMin - trip.depMin)}
+                        {` · ${trip.legs[0].calls === 0 ? "No intermediate stops" : trip.legs[0].calls === 1 ? "1 stop" : `${trip.legs[0].calls} stops`}`}
+                      </>
+                    ) : (
+                      <span className="block">
+                        {trip.legs.map((leg, index) => (
+                          <span key={`${leg.routeId}-${leg.depMin}`} className="block">
+                            {formatClock(leg.depMin)} {leg.from} — {leg.to} {formatClock(leg.arrMin)} · {leg.routeName}
+                            {index === 0 && trip.waitMin != null ? ` · ${formatDuration(trip.waitMin)} in ${trip.via}` : ""}
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          ) : null}
+        </aside>
+      ) : null}
+      <div className="relative min-h-0 min-w-0 flex-1">
       <NetworkMap
         network={network}
         vehicle={vehicle}
@@ -338,7 +571,7 @@ export function MapApp() {
         selectedRouteId={planning ? null : selectedRouteId}
         selectedStopId={planning ? null : selectedStopId}
         dimNetwork={planning}
-        sheetOpen={false}
+        sheetOpen={sidebarOpen}
         overlay={overlay}
         focusBounds={focusBounds}
         coaches={coaches}
@@ -385,211 +618,7 @@ export function MapApp() {
           <p className="absolute top-12 left-3 text-sm">The network file is missing. Run npm run build:data, then refresh.</p>
         ) : null}
         {!network && !loadError ? <p className="absolute top-12 left-3 font-mono text-[11px]">Loading the network…</p> : null}
-
-        {blind || trips || planStatus === "loading" || planStatus === "missing" || planStatus === "failed" ? (
-          <div className="pointer-events-auto absolute right-14 bottom-4 left-3 flex flex-col items-center gap-2">
-            {blind ? <DestinationBlind text={blind.text} time={blind.time} /> : null}
-            {selectedRoute ? (
-              <p className="font-mono text-[11px] text-[#1a2420]">
-                {selectedRoute.weekdayTrips > 0 ? (
-                  <>
-                    {selectedRoute.weekdayTrips}/day · {modeLabel(selectedRoute.mode)}
-                    {selectedRoute.lastMin != null && selectedRoute.firstMin != null ? ` · ${formatClock(selectedRoute.firstMin)}–${formatClock(selectedRoute.lastMin)}` : ""}
-                  </>
-                ) : (
-                  "Weekends only"
-                )}
-                {" · "}
-                <button
-                  type="button"
-                  className="uppercase underline"
-                  style={{ color: timesOpen ? (selectedRoute.mode === "train" ? "#8C3A12" : "#1F6B3A") : undefined }}
-                  onClick={() => setTimesOpen((open) => !open)}
-                >
-                  Times
-                </button>
-                {timesOpen ? <span className="text-[#5c675f]"> · {formatWhen(serviceDate)}</span> : null}
-              </p>
-            ) : null}
-            {timesOpen && selectedRoute ? (
-              <div className="flex max-h-48 w-full max-w-xl flex-col overflow-y-auto rounded-sm bg-[#f7f8f6]/92 px-3 py-1">
-                {timesStatus === "loading" ? <p className="py-1 text-center font-mono text-[11px]">Reading the timetable…</p> : null}
-                {timesStatus === "missing" ? <p className="py-1 text-center text-sm">The timetable is not built yet.</p> : null}
-                {timesStatus === "failed" ? <p className="py-1 text-center text-sm">The timetable could not be read.</p> : null}
-                {timesStatus === "ready" && timetable && timetable.trips.length === 0 ? (
-                  <div className="py-1 text-center text-sm text-[#1a2420]">
-                    <p>No departure that day.</p>
-                    {timetable.nextDate ? (
-                      <button type="button" className="mt-1 underline" onClick={() => setDate(timetable.nextDate)}>
-                        Next departure is {formatWhen(timetable.nextDate)}.
-                      </button>
-                    ) : null}
-                  </div>
-                ) : null}
-                {timesStatus === "ready" && timetable
-                  ? timetable.trips.map((departure) => {
-                      const open = openDeparture === departure.id
-                      const ink = selectedRoute.mode === "train" ? "#8C3A12" : "#1F6B3A"
-                      return (
-                        <div key={departure.id}>
-                          <button
-                            type="button"
-                            className="w-full py-0.5 text-center font-mono text-[11px]"
-                            style={{ color: open ? ink : "#1a2420" }}
-                            onClick={() => setOpenDeparture((current) => (current === departure.id ? null : departure.id))}
-                          >
-                            {formatClock(departure.depMin)} {departure.from} — {departure.to} · {formatDuration(departure.arrMin - departure.depMin)}
-                          </button>
-                          {open ? (
-                            <div className="mx-auto w-fit pb-1 text-left font-mono text-[11px]">
-                              {departure.calls.map((call, index) => {
-                                const last = index === departure.calls.length - 1
-                                const clock = last ? call.arrMin : call.depMin
-                                return (
-                                  <p key={`${departure.id}-${index}`}>
-                                    <span className="inline-block w-16" style={{ color: ink }}>{formatClock(clock)}</span>
-                                    {call.city}
-                                  </p>
-                                )
-                              })}
-                            </div>
-                          ) : null}
-                        </div>
-                      )
-                    })
-                  : null}
-              </div>
-            ) : null}
-            {destinations.length > 0 ? (
-              <div className="flex max-h-48 w-full max-w-xl flex-col overflow-y-auto rounded-sm bg-[#f7f8f6]/92 px-3 py-1">
-                {destinations.map((destination) => {
-                  const color = routeColors.get(destination.routeId) ?? "#1F6B3A"
-                  const hot = hoverRouteId === destination.routeId
-                  return (
-                    <button
-                      key={destination.cityId}
-                      type="button"
-                      className="py-0.5 text-center font-mono text-[11px]"
-                      onMouseEnter={() => setHoverRouteId(destination.routeId)}
-                      onMouseLeave={() => setHoverRouteId((current) => (current === destination.routeId ? null : current))}
-                      onFocus={() => setHoverRouteId(destination.routeId)}
-                      onBlur={() => setHoverRouteId(null)}
-                      onClick={() => focusCityId && void showTrips(focusCityId, destination.cityId)}
-                    >
-                      <span
-                        className="mr-1.5 inline-block size-1.5 rounded-full align-middle"
-                        style={{ background: color, boxShadow: hot ? "0 0 0 2px #E6FF55" : "0 0 0 1px #f7f8f6" }}
-                      />
-                      <span style={{ color }}>{destination.name}</span>
-                      <span className="text-[#5c675f]"> · {destination.routeName}</span>
-                      {destination.weekdayTrips > 0 ? (
-                        <span style={{ color: destination.mode === "train" ? "#8C3A12" : "#1F6B3A" }}> · {destination.weekdayTrips}/day</span>
-                      ) : null}
-                    </button>
-                  )
-                })}
-              </div>
-            ) : null}
-            {selectedStop && !selectedRoute ? (
-              <div className="flex max-w-md flex-col items-center">
-                {stopRoutes.map((route) => (
-                  <button
-                    key={route.id}
-                    type="button"
-                    className="py-0.5 text-center font-mono text-[11px] text-[#1a2420]"
-                    onClick={() => {
-                      setSelectedRouteId(route.id)
-                      setSelectedStopId(null)
-                    }}
-                  >
-                    {route.name}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-            {country && originCity && pairRoutes.length === 0 ? (
-              <p className="text-center text-sm text-[#1a2420]">No direct coach or train from {originCity.name} reaches {country.name}.</p>
-            ) : null}
-            {pairRoutes.length > 0 && originCity && (destinationCity || country) && !selectedTrip ? (
-              <div className="flex max-h-48 w-full max-w-xl flex-col overflow-y-auto rounded-sm bg-[#f7f8f6]/92 px-3 py-1">
-                {pairRoutes.map((route) => {
-                  const color = pairColors.get(route.routeId) ?? "#1F6B3A"
-                  const picked = selectedRouteId === route.routeId
-                  const via = route.between.slice(0, 8).join(" · ")
-                  return (
-                    <button
-                      key={route.routeId}
-                      type="button"
-                      className="py-1 text-center font-mono text-[11px]"
-                      onClick={() => {
-                        setSelectedRouteId((current) => (current === route.routeId ? null : route.routeId))
-                        setSelectedTripId(null)
-                        setSelectedStopId(null)
-                      }}
-                    >
-                      <span
-                        className="mr-1.5 inline-block size-1.5 rounded-full align-middle"
-                        style={{ background: color, boxShadow: picked ? "0 0 0 2px #E6FF55" : "0 0 0 1px #f7f8f6" }}
-                      />
-                      <span style={{ color }}>{route.name}</span>
-                      <span className="text-[#5c675f]"> · {pairRole(route, originCity.name, route.place ?? destinationCity?.name ?? country?.name ?? "")}</span>
-                      {route.weekdayTrips > 0 ? (
-                        <span style={{ color: route.mode === "train" ? "#8C3A12" : "#1F6B3A" }}> · {route.weekdayTrips}/day</span>
-                      ) : null}
-                      <span className="block text-[#1a2420]">{via || "No stop in between"}{route.between.length > 8 ? " · …" : ""}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            ) : null}
-            {planStatus === "loading" ? <p className="font-mono text-[11px]">Looking up trips…</p> : null}
-            {planStatus === "missing" ? <p className="text-sm">The timetable is not built yet. Run npm run build:data, then try again.</p> : null}
-            {planStatus === "failed" ? <p className="text-sm">The timetable could not be read.</p> : null}
-            {trips && trips.length === 0 ? (
-              <div className="text-center text-sm text-[#1a2420]">
-                <p>No coach or train runs that day.</p>
-                {nextDate && originId && destinationId ? (
-                  <button type="button" className="mt-1 underline" onClick={() => void showTrips(originId, destinationId, nextDate)}>
-                    Next trip is {formatWhen(nextDate)}.
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
-            {trips && trips.length > 0 ? (
-              <div className="flex max-h-40 w-full max-w-xl flex-col overflow-y-auto rounded-sm bg-[#f7f8f6]/92 px-3 py-1">
-                {trips.map((trip) => {
-                  const last = trip.legs[trip.legs.length - 1]
-                  const selected = trip.id === selectedTripId
-                  return (
-                    <button
-                      key={trip.id}
-                      type="button"
-                      onClick={() => setSelectedTripId(trip.id)}
-                      className="py-1 text-center font-mono text-[11px]"
-                      style={{ color: selected ? (trip.legs[0].mode === "train" ? "#8C3A12" : "#1F6B3A") : "#5c675f" }}
-                    >
-                      {trip.kind === "direct" ? (
-                        <>
-                          {formatClock(trip.depMin)} {trip.legs[0].from} — {last.to} · {formatDuration(trip.arrMin - trip.depMin)}
-                          {` · ${trip.legs[0].calls === 0 ? "No intermediate stops" : trip.legs[0].calls === 1 ? "1 stop" : `${trip.legs[0].calls} stops`}`}
-                        </>
-                      ) : (
-                        <span className="block">
-                          {trip.legs.map((leg, index) => (
-                            <span key={`${leg.routeId}-${leg.depMin}`} className="block">
-                              {formatClock(leg.depMin)} {leg.from} — {leg.to} {formatClock(leg.arrMin)} · {leg.routeName}
-                              {index === 0 && trip.waitMin != null ? ` · ${formatDuration(trip.waitMin)} in ${trip.via}` : ""}
-                            </span>
-                          ))}
-                        </span>
-                      )}
-                    </button>
-                  )
-                })}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
+      </div>
       </div>
       </div>
 

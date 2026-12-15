@@ -1,0 +1,80 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Roadblind",
+    "version": "0.1.0",
+    "description": "European FlixBus and FlixTrain timetable. No fares and no live vehicles. Not an official Flix site."
+  },
+  "servers": [{ "url": "https://roadblind.vercel.app" }],
+  "paths": {
+    "/api/places": {
+      "get": {
+        "operationId": "searchPlaces",
+        "summary": "Find cities by name",
+        "parameters": [{ "name": "q", "in": "query", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "Cities" } }
+      }
+    },
+    "/api/routes": {
+      "get": {
+        "operationId": "searchRoutes",
+        "summary": "Find routes by name, or the most frequent weekday routes when q is omitted",
+        "parameters": [
+          { "name": "q", "in": "query", "schema": { "type": "string" } },
+          { "name": "mode", "in": "query", "schema": { "type": "string", "enum": ["bus", "train"] } }
+        ],
+        "responses": { "200": { "description": "Routes" } }
+      }
+    },
+    "/api/route": {
+      "get": {
+        "operationId": "routeDetail",
+        "summary": "Stops and weekday trips for one route",
+        "parameters": [{ "name": "id", "in": "query", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "Route" } }
+      }
+    },
+    "/api/destinations": {
+      "get": {
+        "operationId": "destinationsFrom",
+        "summary": "Cities served with this city, most frequent first",
+        "parameters": [{ "name": "city", "in": "query", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "Destinations" } }
+      }
+    },
+    "/api/plan": {
+      "post": {
+        "operationId": "planTrip",
+        "summary": "Direct trips, then one change of at least 20 minutes",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["originId", "destinationId", "date"],
+                "properties": {
+                  "originId": { "type": "string" },
+                  "destinationId": { "type": "string" },
+                  "date": { "type": "string", "description": "YYYY-MM-DD" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Trips" } }
+      }
+    },
+    "/api/running": {
+      "get": {
+        "operationId": "runningOnTimetable",
+        "summary": "Coaches the timetable places on the road at a clock minute. Not a live vehicle.",
+        "parameters": [
+          { "name": "date", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "minute", "in": "query", "required": true, "schema": { "type": "integer" } }
+        ],
+        "responses": { "200": { "description": "Scheduled coaches" } }
+      }
+    }
+  }
+}

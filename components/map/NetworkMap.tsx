@@ -103,7 +103,7 @@ export function NetworkMap({
         layout: { "line-cap": "round", "line-join": "round" },
         paint: {
           "line-color": "#E6FF55",
-          "line-width": ["interpolate", ["linear"], ["zoom"], 3, 2.2, 8, 3.2, 12, 4.4],
+          "line-width": ["interpolate", ["linear"], ["zoom"], 3, 7.4, 8, 9.2, 12, 11],
           "line-opacity": 0.95,
         },
       })
@@ -114,8 +114,8 @@ export function NetworkMap({
         layout: { "line-cap": "round", "line-join": "round" },
         paint: {
           "line-color": RESTING_COLOR,
-          "line-width": ["interpolate", ["linear"], ["zoom"], 3, 0.6, 6, 1.1, 10, 1.8],
-          "line-opacity": 0.38,
+          "line-width": ["interpolate", ["linear"], ["zoom"], 3, 3.2, 6, 4.4, 10, 6],
+          "line-opacity": 0.88,
         },
       })
       map.addLayer({
@@ -125,7 +125,7 @@ export function NetworkMap({
         layout: { "line-cap": "round", "line-join": "round" },
         paint: {
           "line-color": "#E6FF55",
-          "line-width": ["interpolate", ["linear"], ["zoom"], 3, 2.6, 8, 4],
+          "line-width": ["interpolate", ["linear"], ["zoom"], 3, 8, 8, 10],
         },
       })
       map.addLayer({
@@ -135,7 +135,7 @@ export function NetworkMap({
         layout: { "line-cap": "round", "line-join": "round" },
         paint: {
           "line-color": RESTING_COLOR,
-          "line-width": ["interpolate", ["linear"], ["zoom"], 3, 1.5, 8, 2.6],
+          "line-width": ["interpolate", ["linear"], ["zoom"], 3, 5.2, 8, 7],
         },
       })
       map.addLayer({
@@ -251,7 +251,7 @@ export function NetworkMap({
     map.setPaintProperty(
       "routes-line",
       "line-opacity",
-      dimNetwork ? 0.12 : emphasis && colored ? ["case", emphasis, 1, colored, 0.34, 0.1] : emphasis ? ["case", emphasis, 1, 0.1] : colored ? ["case", colored, 0.92, 0.16] : 0.38,
+      dimNetwork ? 0.2 : emphasis && colored ? ["case", emphasis, 1, colored, 0.7, 0.18] : emphasis ? ["case", emphasis, 1, 0.18] : colored ? ["case", colored, 1, 0.28] : 0.88,
     )
     const widthAt = (hot: number, marked: number, rest: number) =>
       emphasis && colored ? ["case", emphasis, hot, colored, marked, rest] : emphasis ? ["case", emphasis, hot, rest] : colored ? ["case", colored, marked, rest] : rest
@@ -260,11 +260,11 @@ export function NetworkMap({
       ["linear"],
       ["zoom"],
       3,
-      widthAt(1.8, 1.15, 0.6),
+      widthAt(5.2, 4.2, 3.2),
       6,
-      widthAt(2.6, 1.7, 1.1),
+      widthAt(6.6, 5.4, 4.4),
       10,
-      widthAt(3.4, 2.2, 1.8),
+      widthAt(8.4, 7, 6),
     ])
     map.setLayoutProperty(
       "routes-line",

@@ -2,7 +2,7 @@ import { ImageResponse } from "next/og"
 
 export const shareSize = { width: 1200, height: 630 }
 export const shareContentType = "image/png"
-export const shareAlt = "Roadblind, a map of the European coach and train timetable"
+export const shareAlt = "Fernbus, a map of the European coach and train timetable"
 
 export function shareImage() {
   return new ImageResponse(
@@ -30,7 +30,7 @@ export function shareImage() {
             padding: "18px 22px",
           }}
         >
-          ROADBLIND
+          FERNBUS
         </div>
         <div style={{ display: "flex", marginTop: 36, fontSize: 64, lineHeight: 1.05 }}>European coach and train map</div>
         <div style={{ display: "flex", marginTop: 24, fontSize: 28, color: "#5c6b64" }}>

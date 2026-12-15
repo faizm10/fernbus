@@ -43,9 +43,9 @@ export default function SourcesPage() {
         The basemap is Mapbox Light. Where the published shape leaves a stop-to-stop gap, Mapbox Directions driving fills that gap only.
       </p>
       <p>
-        The map is <a className="underline" href="https://roadblind.vercel.app">roadblind.vercel.app</a>. The source is{" "}
-        <a className="underline" href="https://github.com/faizm10/roadblind">
-          github.com/faizm10/roadblind
+        The map is <a className="underline" href="https://fernbus.vercel.app">fernbus.vercel.app</a>. The source is{" "}
+        <a className="underline" href="https://github.com/faizm10/fernbus">
+          github.com/faizm10/fernbus
         </a>
         .
       </p>

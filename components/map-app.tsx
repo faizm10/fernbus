@@ -20,7 +20,7 @@ import type { MapOverlay, Network, PlanTrip, Region, RouteTimetable, RunningLeg,
 
 const NetworkMap = dynamic(() => import("@/components/map/NetworkMap").then((mod) => mod.NetworkMap), { ssr: false })
 
-const HINT_KEY = "roadblind.hint"
+const HINT_KEY = "fernbus.hint"
 const hintListeners = new Set<() => void>()
 let hintMemory = false
 

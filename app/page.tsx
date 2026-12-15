@@ -26,7 +26,7 @@ export default function Page() {
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
-      <h1 className="sr-only">Roadblind, a map of European coach and train timetables</h1>
+      <h1 className="sr-only">Fernbus, a map of European coach and train timetables</h1>
       <MapApp />
     </>
   )

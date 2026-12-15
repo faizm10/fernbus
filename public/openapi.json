@@ -1,11 +1,11 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Roadblind",
+    "title": "Fernbus",
     "version": "0.1.0",
     "description": "European and North American coach timetable: FlixBus, FlixTrain, and Greyhound. region defaults to eu. No fares and no live vehicles. Not an official Flix or Greyhound site."
   },
-  "servers": [{ "url": "https://roadblind.vercel.app" }],
+  "servers": [{ "url": "https://fernbus.vercel.app" }],
   "paths": {
     "/api/places": {
       "get": {

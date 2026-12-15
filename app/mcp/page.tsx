@@ -9,7 +9,7 @@ export const metadata = pageMeta(
   "/mcp",
 )
 
-const repoPath = "/path/to/roadblind"
+const repoPath = "/path/to/fernbus"
 const openApiUrl = `${siteUrl}/openapi.json`
 
 const cursorConfig = `{
@@ -129,8 +129,8 @@ export default function McpPage() {
       </p>
       <p>
         Clone{" "}
-        <a className="underline" href="https://github.com/faizm10/roadblind">
-          github.com/faizm10/roadblind
+        <a className="underline" href="https://github.com/faizm10/fernbus">
+          github.com/faizm10/fernbus
         </a>
         , run <span className="font-mono">npm install</span> and <span className="font-mono">npm run build:data</span>, then
         point an agent at <span className="font-mono">mcp/server.mjs</span>. Or skip the clone and call the live HTTP API

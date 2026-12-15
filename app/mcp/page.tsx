@@ -1,0 +1,39 @@
+import { TextPage } from "@/components/text-page"
+
+export default function McpPage() {
+  return (
+    <TextPage title="Agents">
+      <p>
+        The same timetable the map uses is available over HTTP, so an agent can plan a trip without calling a maps product. There are no fares and no live vehicles. The action spec is{" "}
+        <a className="underline" href="/openapi.json">
+          openapi.json
+        </a>
+        . Point a ChatGPT action at this site once it is deployed at{" "}
+        <a className="underline" href="https://roadblind.vercel.app">
+          roadblind.vercel.app
+        </a>
+        .
+      </p>
+      <ul className="space-y-2 font-mono text-[12px]">
+        <li>GET /api/places?q=Berlin</li>
+        <li>GET /api/routes?q=Paris&amp;mode=bus</li>
+        <li>GET /api/routes — weekday frequency when q is omitted</li>
+        <li>GET /api/route?id=N215</li>
+        <li>GET /api/destinations?city=DE-berlin</li>
+        <li>POST /api/plan — originId, destinationId, date</li>
+        <li>GET /api/running?date=2026-12-15&amp;minute=380</li>
+      </ul>
+      <p>A direct trip is one route that serves both cities in order. A change is two routes that share a city, with a wait of at least 20 minutes and at most 6 hours.</p>
+      <p>Cursor can also run the local stdio server with <span className="font-mono">npm run mcp</span>.</p>
+      <pre className="overflow-x-auto font-mono text-[11px] leading-5">{`{
+  "mcpServers": {
+    "europe-coach-map": {
+      "command": "node",
+      "args": ["mcp/server.mjs"],
+      "cwd": "/Applications/vscode/gtfs"
+    }
+  }
+}`}</pre>
+    </TextPage>
+  )
+}

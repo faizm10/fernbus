@@ -10,6 +10,7 @@ import { cityDestinations } from "@/lib/destinations"
 import { defaultDate, formatClock, formatDuration, formatWhen, modeLabel, toIso } from "@/lib/format"
 import { boundsOf, pointAlong, sliceShape, unionBounds } from "@/lib/geo"
 import { indexNetwork } from "@/lib/network"
+import { pairRole, routesJoining } from "@/lib/pair-routes"
 import { colorByRoute } from "@/lib/route-colors"
 import type { MapOverlay, Network, PlanTrip, RouteTimetable, RunningLeg, VehicleFilter } from "@/lib/types"
 
@@ -67,23 +68,44 @@ export function MapApp() {
   const selectedStop = selectedStopId && index ? index.stops.get(selectedStopId) ?? null : null
   const selectedTrip = trips?.find((trip) => trip.id === selectedTripId) ?? null
   const serviceDate = date ?? network?.feed.start ?? ""
-  const planning = Boolean(selectedTrip)
+  const originCity = originId && index ? index.cities.get(originId) ?? null : null
+  const destinationCity = destinationId && index ? index.cities.get(destinationId) ?? null : null
+  const pairRoutes = useMemo(() => {
+    if (!index || !originId || !destinationId || originId === destinationId) return []
+    return routesJoining(index, originId, destinationId).filter((route) => vehicle === "all" || route.mode === vehicle)
+  }, [index, originId, destinationId, vehicle])
+  const pairColors = useMemo(() => colorByRoute(pairRoutes.map((route) => route.routeId)), [pairRoutes])
+  const showingPairs = pairRoutes.length > 0 && !selectedTrip && !selectedRoute
+  const planning = Boolean(selectedTrip) || showingPairs
 
   const overlay: MapOverlay | null = useMemo(() => {
-    if (!selectedTrip || !index) return null
-    const lines = selectedTrip.legs.flatMap((leg) => {
-      const route = index.routes.get(leg.routeId)
-      const from = index.cities.get(leg.fromCityId)
-      const to = index.cities.get(leg.toCityId)
-      if (!route || !from || !to) return []
-      return [{ mode: leg.mode, coords: sliceShape(route.shape, from, to) }]
-    })
-    const viaCity = selectedTrip.viaCityId ? index.cities.get(selectedTrip.viaCityId) : null
-    return {
-      lines,
-      via: viaCity ? { name: viaCity.name, lon: viaCity.lon, lat: viaCity.lat } : null,
+    if (!index) return null
+    if (selectedTrip) {
+      const lines = selectedTrip.legs.flatMap((leg) => {
+        const route = index.routes.get(leg.routeId)
+        const from = index.cities.get(leg.fromCityId)
+        const to = index.cities.get(leg.toCityId)
+        if (!route || !from || !to) return []
+        return [{ mode: leg.mode, coords: sliceShape(route.shape, from, to) }]
+      })
+      const viaCity = selectedTrip.viaCityId ? index.cities.get(selectedTrip.viaCityId) : null
+      return {
+        lines,
+        via: viaCity ? { name: viaCity.name, lon: viaCity.lon, lat: viaCity.lat } : null,
+      }
     }
-  }, [selectedTrip, index])
+    if (!showingPairs || !originId || !destinationId) return null
+    return {
+      lines: pairRoutes.flatMap((item) => {
+        const route = index.routes.get(item.routeId)
+        const from = index.cities.get(item.forward ? originId : destinationId)
+        const to = index.cities.get(item.forward ? destinationId : originId)
+        if (!route || !from || !to) return []
+        return [{ mode: item.mode, color: pairColors.get(item.routeId), coords: sliceShape(route.shape, from, to) }]
+      }),
+      via: null,
+    }
+  }, [selectedTrip, index, showingPairs, pairRoutes, pairColors, originId, destinationId])
 
   const focusBounds = useMemo(() => {
     if (!index) return null
@@ -158,7 +180,7 @@ export function MapApp() {
       }
       setTrips(body.trips ?? [])
       setNextDate(body.nextDate ?? null)
-      setSelectedTripId(body.trips?.[0]?.id ?? null)
+      setSelectedTripId(null)
       setPlanStatus("ready")
     } catch {
       if (id === request.current) setPlanStatus("failed")
@@ -274,9 +296,11 @@ export function MapApp() {
       ? { text: selectedRoute.name, time: selectedRoute.firstMin != null ? formatClock(selectedRoute.firstMin) : undefined }
       : selectedStop
         ? { text: selectedStop.name }
-        : focusCity && !trips
-          ? { text: focusCity.name }
-          : null
+        : originCity && destinationCity
+          ? { text: `${originCity.name} — ${destinationCity.name}` }
+          : focusCity && !trips
+            ? { text: focusCity.name }
+            : null
 
   return (
     <main className="flex h-dvh w-full flex-col overflow-hidden">
@@ -456,6 +480,38 @@ export function MapApp() {
                     {route.name}
                   </button>
                 ))}
+              </div>
+            ) : null}
+            {pairRoutes.length > 0 && originCity && destinationCity && !selectedTrip ? (
+              <div className="flex max-h-48 w-full max-w-xl flex-col overflow-y-auto rounded-sm bg-[#f7f8f6]/92 px-3 py-1">
+                {pairRoutes.map((route) => {
+                  const color = pairColors.get(route.routeId) ?? "#1F6B3A"
+                  const picked = selectedRouteId === route.routeId
+                  const via = route.between.slice(0, 8).join(" · ")
+                  return (
+                    <button
+                      key={route.routeId}
+                      type="button"
+                      className="py-1 text-center font-mono text-[11px]"
+                      onClick={() => {
+                        setSelectedRouteId((current) => (current === route.routeId ? null : route.routeId))
+                        setSelectedTripId(null)
+                        setSelectedStopId(null)
+                      }}
+                    >
+                      <span
+                        className="mr-1.5 inline-block size-1.5 rounded-full align-middle"
+                        style={{ background: color, boxShadow: picked ? "0 0 0 2px #E6FF55" : "0 0 0 1px #f7f8f6" }}
+                      />
+                      <span style={{ color }}>{route.name}</span>
+                      <span className="text-[#5c675f]"> · {pairRole(route, originCity.name, destinationCity.name)}</span>
+                      {route.weekdayTrips > 0 ? (
+                        <span style={{ color: route.mode === "train" ? "#8C3A12" : "#1F6B3A" }}> · {route.weekdayTrips}/day</span>
+                      ) : null}
+                      <span className="block text-[#1a2420]">{via || "No stop in between"}{route.between.length > 8 ? " · …" : ""}</span>
+                    </button>
+                  )
+                })}
               </div>
             ) : null}
             {planStatus === "loading" ? <p className="font-mono text-[11px]">Looking up trips…</p> : null}

@@ -101,6 +101,6 @@ export type RunningLeg = {
 }
 
 export type MapOverlay = {
-  lines: { mode: Mode; coords: [number, number][] }[]
+  lines: { mode: Mode; coords: [number, number][]; color?: string }[]
   via: { name: string; lon: number; lat: number } | null
 }

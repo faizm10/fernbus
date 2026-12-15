@@ -282,10 +282,18 @@ export function NetworkMap({
       type: "FeatureCollection",
       features: (overlay?.lines ?? []).map((line, index) => ({
         type: "Feature" as const,
-        properties: { mode: line.mode, id: String(index) },
+        properties: { mode: line.mode, id: String(index), color: line.color ?? "" },
         geometry: { type: "LineString" as const, coordinates: line.coords },
       })),
     })
+    const colored = (overlay?.lines ?? []).some((line) => line.color)
+    map.setPaintProperty(
+      "legs-line",
+      "line-color",
+      (colored
+        ? ["case", ["!=", ["get", "color"], ""], ["get", "color"], ["match", ["get", "mode"], "train", "#8C3A12", "#1F6B3A"]]
+        : ["match", ["get", "mode"], "train", "#8C3A12", "#1F6B3A"]) as ExpressionSpecification,
+    )
     viaRef.current?.remove()
     viaRef.current = null
     if (overlay?.via) {

@@ -135,7 +135,10 @@ export function SimulationBar({
         </span>
         {legend.map((item) => (
           <span key={item.label}>
-            <span className="mr-1 inline-block size-1.5 rounded-full align-middle" style={{ background: item.color }} />
+            <span
+              className="mr-1 inline-block size-2 rounded-full align-middle"
+              style={{ background: item.color, boxShadow: "0 0 0 2px #E6FF55, 0 0 0 3px #1a2420" }}
+            />
             {item.label}
           </span>
         ))}

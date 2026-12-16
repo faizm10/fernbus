@@ -27,6 +27,33 @@ const RESTING_COLOR: ExpressionSpecification = [
   FLIX_INK,
 ]
 
+const HIGHLIGHT: ExpressionSpecification = ["to-boolean", ["get", "highlight"]]
+
+/** Zoom has to be the top-level interpolate; a case around it never adds the layer. */
+const COACH_HALO_RADIUS: ExpressionSpecification = [
+  "interpolate",
+  ["linear"],
+  ["zoom"],
+  3,
+  ["case", HIGHLIGHT, 10.5, 5.8],
+  8,
+  ["case", HIGHLIGHT, 13, 7.6],
+  12,
+  ["case", HIGHLIGHT, 15.5, 9.2],
+]
+
+const COACH_CORE_RADIUS: ExpressionSpecification = [
+  "interpolate",
+  ["linear"],
+  ["zoom"],
+  3,
+  ["case", HIGHLIGHT, 6.8, 3.4],
+  8,
+  ["case", HIGHLIGHT, 8.6, 4.8],
+  12,
+  ["case", HIGHLIGHT, 10.4, 5.8],
+]
+
 type Props = {
   network: Network | null
   region: Region
@@ -139,18 +166,6 @@ export function NetworkMap({
         },
       })
       map.addLayer({
-        id: "coaches",
-        type: "circle",
-        source: "coaches",
-        layout: { "circle-sort-key": ["case", ["get", "highlight"], 1, 0] },
-        paint: {
-          "circle-radius": ["case", ["get", "highlight"], 7, ["interpolate", ["linear"], ["zoom"], 3, 1.6, 8, 3.4]],
-          "circle-color": RESTING_COLOR,
-          "circle-stroke-width": ["case", ["get", "highlight"], 3, 1],
-          "circle-stroke-color": ["case", ["get", "highlight"], "#E6FF55", "#F7F8F6"],
-        },
-      })
-      map.addLayer({
         id: "stops",
         type: "circle",
         source: "stops",
@@ -159,6 +174,29 @@ export function NetworkMap({
           "circle-color": ["case", ["==", ["get", "id"], ""], "#E6FF55", "#1A2420"],
           "circle-stroke-width": 2,
           "circle-stroke-color": "#F7F8F6",
+        },
+      })
+      map.addLayer({
+        id: "coaches-halo",
+        type: "circle",
+        source: "coaches",
+        layout: { "circle-sort-key": ["case", HIGHLIGHT, 1, 0] },
+        paint: {
+          "circle-radius": COACH_HALO_RADIUS,
+          "circle-color": "#E6FF55",
+          "circle-opacity": 0.96,
+        },
+      })
+      map.addLayer({
+        id: "coaches",
+        type: "circle",
+        source: "coaches",
+        layout: { "circle-sort-key": ["case", HIGHLIGHT, 1, 0] },
+        paint: {
+          "circle-radius": COACH_CORE_RADIUS,
+          "circle-color": RESTING_COLOR,
+          "circle-stroke-width": ["case", HIGHLIGHT, 2, 1.35],
+          "circle-stroke-color": "#1A2420",
         },
       })
       map.on("click", (event: MapMouseEvent) => {
